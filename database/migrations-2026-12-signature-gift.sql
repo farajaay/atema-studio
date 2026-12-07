@@ -27,7 +27,7 @@ alter table app_settings add  constraint app_settings_promo_min_price_chk
 
 -- ── 2. The snapshot on each booking
 -- promo_percent: the offer in force when she booked. change-booking re-applies
---   THIS number (never the live setting), so editing the setting later neither
+--   THIS number (never the live setting), so editing the setting later never
 --   takes a gift away from an existing bride. NULL = booked before the offer:
 --   her first manage-link edit picks up the live offer and locks it in here.
 -- promo_amount: riyals taken off the package, for the documents + audit.
