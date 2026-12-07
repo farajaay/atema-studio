@@ -1363,10 +1363,12 @@ site on the next page load.
 **What a change does — and does not — touch:**
 - New bookings use the setting in force when they are made.
 - Every booking keeps the percentage it was made with (`bookings.promo_percent`).
-  Editing or switching off the offer never re-prices an existing booking, and
-  bookings made before the offer existed never gain one.
-- If a bride booked under the offer and later upgrades from her manage link
-  into a qualifying tier, her booked percentage applies to the new tier.
+  Editing or switching off the offer never re-prices an existing booking.
+- **The gift carries on through every edit.** When a bride changes her package
+  or add-ons from her manage link, the gift applies to the new tier (if it
+  qualifies): her booked percentage if she booked under the offer, otherwise
+  the offer in force at the moment of the edit — which is then locked onto
+  her booking. Rescheduling (date only) never touches the price.
 - Order of deductions: gift on the list price → «بدون طباعة» fixed amount →
   any discount code on what remains → VAT.
 

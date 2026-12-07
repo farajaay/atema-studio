@@ -17,7 +17,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { clampText, CITY_FEES, extractCityKey } from '../_shared/validation.ts';
 import { canReschedule, validateNewDate, daysBetween } from '../_shared/reschedule.ts';
-import { sumActiveAddons, grossForPackage, isNoPrint, clampPromoPercent, promoMinPrice, promoForPackage } from '../_shared/pricing.ts';
+import { sumActiveAddons, grossForPackage, isNoPrint, clampPromoPercent, effectivePromoPercent, promoMinPrice, promoForPackage } from '../_shared/pricing.ts';
 import { computePackageChange } from '../_shared/change.ts';
 import { generateOtp, hashOtp, verifyOtp, OTP_TTL_MS } from '../_shared/otp.ts';
 import { renderChangeOtpEmail } from '../_shared/email-otp.ts';
@@ -142,11 +142,12 @@ export async function routeChangeRequest(supabase: any, body: any, env: HandlerE
     .from('app_settings').select('*').limit(1).maybeSingle();
   const waEnabled = settingsRow?.wa_enabled ?? false;
   const promoMin  = promoMinPrice(settingsRow);
+  const promoLive = effectivePromoPercent(settingsRow);
 
   switch (action) {
     case 'reschedule':     return await handleReschedule(supabase, booking, body, waEnabled, env);
     case 'request_otp':    return await handleRequestOtp(supabase, booking, env);
-    case 'change_package': return await handleChangePackage(supabase, booking, body, waEnabled, env, promoMin);
+    case 'change_package': return await handleChangePackage(supabase, booking, body, waEnabled, env, promoMin, promoLive);
     default:               return fail('unsupported_action', 400);
   }
 }
@@ -266,7 +267,7 @@ export async function handleRequestOtp(supabase: any, booking: any, env: Handler
 }
 
 // ── Change package / add-ons (Phase 2) ───────────────────────────────────────
-export async function handleChangePackage(supabase: any, booking: any, body: any, waEnabled: boolean, env: HandlerEnv, promoMin?: number): Promise<Response> {
+export async function handleChangePackage(supabase: any, booking: any, body: any, waEnabled: boolean, env: HandlerEnv, promoMin?: number, promoLive = 0): Promise<Response> {
   // Money path → require a valid, unexpired, unconsumed OTP.
   const otpCode = clampText(body.otp, 12);
   const { data: otpRow } = await supabase.from('booking_otps')
@@ -330,7 +331,13 @@ export async function handleChangePackage(supabase: any, booking: any, body: any
     noPrint: booking.no_print === true,
     noPrintEnabled: (pkg as any).no_print_enabled === true,
   });
-  const promoPercent = clampPromoPercent(booking.promo_percent ?? 0);
+  // The gift carries on through every edit (owner decision 2026-12-07):
+  //  · booked under the offer → HER percentage, even if the owner has since
+  //    edited or switched the offer off;
+  //  · booked before the offer existed → the offer in force now, so a bride
+  //    who edits her booking gets what the packages page advertises.
+  const hasSnapshot = booking.promo_percent !== null && booking.promo_percent !== undefined;
+  const promoPercent = hasSnapshot ? clampPromoPercent(booking.promo_percent) : clampPromoPercent(promoLive);
   const newPromoAmount = promoForPackage({ price: Number(pkg.price), percent: promoPercent, minPrice: promoMin });
   const newGross = grossForPackage({
     price: pkg.price,
@@ -369,7 +376,11 @@ export async function handleChangePackage(supabase: any, booking: any, body: any
   // (silently skips if the promo migration hasn't been applied).
   if (promoPercent > 0) {
     await supabase.from('bookings')
-      .update({ promo_amount: newPromoAmount > 0 ? newPromoAmount : null }).eq('id', booking.id)
+      .update({
+        // Lock the percentage in on first use, so later edits stay stable.
+        promo_percent: promoPercent,
+        promo_amount: newPromoAmount > 0 ? newPromoAmount : null,
+      }).eq('id', booking.id)
       .then(undefined, (e: unknown) => console.warn('promo_amount update skipped:', e));
   }
 

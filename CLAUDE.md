@@ -372,7 +372,9 @@ src/
   `grossForPackage()` — don't compute it anywhere else.
 - **Snapshot, not live:** `bookings.promo_percent` is written by
   `create-booking`; `change-booking` re-applies the booking's OWN percentage,
-  never the current setting. Fails closed when the columns are absent.
+  or — for a booking with no snapshot (made before the offer) — the live
+  offer, then locks it in. The gift always carries on through an edit.
+  Fails closed when the columns are absent.
 - Documents carry an optional `promo` field (both mirrors of contract +
   invoice); `documents.ts` rebuilds it from `promo_amount`. See
   `docs/MANUAL.md` §13q.

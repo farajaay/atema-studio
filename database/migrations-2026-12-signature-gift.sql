@@ -28,8 +28,8 @@ alter table app_settings add  constraint app_settings_promo_min_price_chk
 -- ── 2. The snapshot on each booking
 -- promo_percent: the offer in force when she booked. change-booking re-applies
 --   THIS number (never the live setting), so editing the setting later neither
---   takes a gift away from an existing bride nor hands one to a booking made
---   before the offer existed (NULL = no gift).
+--   takes a gift away from an existing bride. NULL = booked before the offer:
+--   her first manage-link edit picks up the live offer and locks it in here.
 -- promo_amount: riyals taken off the package, for the documents + audit.
 alter table bookings
   add column if not exists promo_percent integer,

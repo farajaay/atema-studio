@@ -265,11 +265,11 @@ async function otpRow(code: string) {
   };
 }
 
-function changeRoute(opts: { otp?: Awaited<ReturnType<typeof otpRow>> | null; b?: ReturnType<typeof booking>; pkg?: typeof PKG_ROYAL | null }) {
+function changeRoute(opts: { otp?: Awaited<ReturnType<typeof otpRow>> | null; b?: ReturnType<typeof booking>; pkg?: typeof PKG_ROYAL | null; settings?: Record<string, unknown> }) {
   const b = opts.b ?? booking();
   return (call: Call): Resp | undefined => {
     if (call.table === 'bookings' && call.op === 'select') return { data: b };
-    if (call.table === 'app_settings') return { data: { wa_enabled: true } };
+    if (call.table === 'app_settings') return { data: { wa_enabled: true, ...opts.settings } };
     if (call.table === 'booking_otps' && call.op === 'select') return { data: opts.otp ?? null };
     // Atomic single-use consume: `update … is(consumed_at, null) … select()`
     // returns the row exactly once — the mock always "wins" the race.
@@ -345,6 +345,41 @@ describe('change_package glue', () => {
     // The bride's WA message carries the manage link so she can pay the top-up.
     const sms = messages.find(m => m.phone === '+966512345678');
     expect(sms?.message).toContain(`https://example.test/#/manage/${TOKEN}`);
+  });
+
+  // «هدية من أتيما» carries on through every edit.
+  const OFFER_ON  = { promo_enabled: true,  promo_percent: 15, promo_min_price: 5500 };
+  const OFFER_OFF = { promo_enabled: false, promo_percent: 15, promo_min_price: 5500 };
+  const expectedFor = (pct: number) => computePackageChange({
+    newGrossSubtotal: 10500 - Math.round(10500 * pct / 100), oldTotal: 5980,
+    discountAmount: 0, vatEnabled: true,
+  });
+
+  it('gives a booking made before the offer the live gift when she edits, and locks it in', async () => {
+    const db = mockDb(changeRoute({ otp: await otpRow('123456'), settings: OFFER_ON }));
+    const res = await routeChangeRequest(db.client,
+      { action: 'change_package', token: TOKEN, otp: '123456', packageId: 4 }, env());
+    expect(res.status).toBe(200);
+    expect((await res.json()).total).toBe(expectedFor(15).total);
+    const promoWrite = db.calls.find(c => c.table === 'bookings' && c.op === 'update' &&
+      (c.payload as Record<string, unknown>).promo_percent !== undefined);
+    expect(promoWrite?.payload).toMatchObject({ promo_percent: 15, promo_amount: 1575 });
+  });
+
+  it('keeps HER booked percentage even after the owner switches the offer off', async () => {
+    const db = mockDb(changeRoute({
+      otp: await otpRow('123456'), settings: OFFER_OFF, b: booking({ promo_percent: 10 }),
+    }));
+    const res = await routeChangeRequest(db.client,
+      { action: 'change_package', token: TOKEN, otp: '123456', packageId: 4 }, env());
+    expect((await res.json()).total).toBe(expectedFor(10).total);
+  });
+
+  it('charges full price when there is no offer and none was booked', async () => {
+    const db = mockDb(changeRoute({ otp: await otpRow('123456'), settings: OFFER_OFF }));
+    const res = await routeChangeRequest(db.client,
+      { action: 'change_package', token: TOKEN, otp: '123456', packageId: 4 }, env());
+    expect((await res.json()).total).toBe(expectedFor(0).total);
   });
 
   it('422s when the event date has already passed', async () => {
