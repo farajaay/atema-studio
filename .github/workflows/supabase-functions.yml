@@ -79,7 +79,9 @@ jobs:
             echo "::group::deploy $fn"
             extra=()
             if [[ "$NO_VERIFY_JWT" == *" $fn "* ]]; then extra+=(--no-verify-jwt); fi
-            if supabase functions deploy "$fn" --project-ref "${SUPABASE_PROJECT_REF}" "${extra[@]}"; then
+            # --yes: newer CLIs ask to confirm a production deploy and refuse
+            # when stdout is not a terminal (Dec 2026: 0 of 10 deployed).
+            if supabase functions deploy "$fn" --project-ref "${SUPABASE_PROJECT_REF}" --yes "${extra[@]}"; then
               echo "✓ $fn"
             else
               echo "::error::Failed to deploy $fn"
