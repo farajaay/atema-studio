@@ -59,12 +59,67 @@ export function grossForPackage(opts: {
   noPrint?: boolean;
   noPrintEnabled?: boolean;
   noPrintDiscount?: number;
+  /** «هدية من أتيما» — the percentage in force for THIS booking (already
+   *  resolved through effectivePromoPercent / the booking's snapshot). */
+  promoPercent?: number;
+  promoMinPrice?: number;
 }): number {
   const price = Math.max(0, Number(opts.price) || 0);
-  if (!opts.noPrint || !opts.noPrintEnabled) return price;
+  const promo = promoForPackage({ price, percent: opts.promoPercent, minPrice: opts.promoMinPrice });
+  if (!opts.noPrint || !opts.noPrintEnabled) return price - promo;
   const raw = Number(opts.noPrintDiscount) || 0;
-  const discount = Math.max(0, Math.min(raw, Math.max(0, price - 1)));
-  return price - discount;
+  const discount = Math.max(0, Math.min(raw, Math.max(0, price - promo - 1)));
+  return price - promo - discount;
+}
+
+// ── «هدية من أتيما» — the standing gift on the upper tiers (Dec 2026) ─────────
+//
+// A percentage off the LIST price of every package priced at or above a
+// threshold (default 15% from 5,500 SAR). Both numbers are admin-editable in
+// «إعدادات النظام» (app_settings.promo_*). The server reads them from the DB,
+// never from the request, and snapshots the percentage onto the booking
+// (bookings.promo_percent) so a later change to the setting never re-prices a
+// booking that already exists — in either direction.
+
+/** Ceiling on the percentage, whatever the DB says — a fat-fingered "150"
+ *  in the admin panel must not give a package away. */
+export const PROMO_MAX_PERCENT = 50;
+export const PROMO_DEFAULT_PERCENT = 15;
+export const PROMO_DEFAULT_MIN_PRICE = 5500;
+
+/** Coerce any stored/typed value to a whole percentage in [0, 50]. */
+export function clampPromoPercent(raw: unknown): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(PROMO_MAX_PERCENT, n));
+}
+
+/** The percentage a NEW booking gets, from an app_settings row. A database
+ *  without the promo columns (migration not applied) reads as "no offer", so
+ *  the site never advertises a gift the server would not honour. */
+export function effectivePromoPercent(settings: {
+  promo_enabled?: unknown; promo_percent?: unknown;
+} | null | undefined): number {
+  if (!settings || settings.promo_enabled !== true) return 0;
+  return clampPromoPercent(settings.promo_percent);
+}
+
+/** The threshold from an app_settings row (absent → 5,500). */
+export function promoMinPrice(settings: { promo_min_price?: unknown } | null | undefined): number {
+  const n = Number(settings?.promo_min_price);
+  return Number.isFinite(n) && n >= 0 ? n : PROMO_DEFAULT_MIN_PRICE;
+}
+
+/** Whole riyals off a package's list price; 0 when the tier is below the
+ *  threshold or no offer is in force. Never reaches the full price. */
+export function promoForPackage(opts: {
+  price: number; percent?: number; minPrice?: number;
+}): number {
+  const price = Math.max(0, Number(opts.price) || 0);
+  const pct = clampPromoPercent(opts.percent ?? 0);
+  const min = Number.isFinite(Number(opts.minPrice)) ? Number(opts.minPrice) : PROMO_DEFAULT_MIN_PRICE;
+  if (pct === 0 || price <= 0 || price < min) return 0;
+  return Math.min(Math.round((price * pct) / 100), Math.max(0, price - 1));
 }
 
 /** Did this booking actually take the no-print option? True only when the

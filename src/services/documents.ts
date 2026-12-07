@@ -44,6 +44,18 @@ export interface RegenBooking {
   /** «بدون طباعة» — regenerated documents must keep saying so, or a rebuilt
    *  contract quietly re-promises the printed album she declined. */
   no_print?: boolean;
+  /** «هدية من أتيما» snapshot — rebuilt documents keep the gift line. */
+  promo_percent?: number | null;
+  promo_amount?:  number | null;
+}
+
+/** The gift line for a rebuilt document, from the booking's own snapshot
+ *  (never from the live setting — that would rewrite history). */
+function promoForDocs(b: { promo_percent?: number | null; promo_amount?: number | null }) {
+  const amount = Number(b.promo_amount ?? 0);
+  const percent = Number(b.promo_percent ?? 0);
+  // No list price: the catalogue may have been repriced since she booked.
+  return amount > 0 && percent > 0 ? { percent, amount } : null;
 }
 
 export interface RegenPackage {
@@ -106,6 +118,7 @@ export function buildContractData(
     discount,
     grossSubtotal: discount ? b.subtotal + discount.amount : undefined,
     noPrint: b.no_print === true,
+    promo: promoForDocs(b),
   };
 }
 
@@ -148,6 +161,7 @@ export function buildInvoiceData(
     discount,
     grossSubtotal: discount ? b.subtotal + discount.amount : undefined,
     noPrint: b.no_print === true,
+    promo: promoForDocs(b),
   };
 }
 

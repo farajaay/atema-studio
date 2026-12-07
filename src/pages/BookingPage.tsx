@@ -20,7 +20,7 @@ import DatePicker from '../components/DatePicker';
 import DiscountInput from '../components/DiscountInput';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { computeVat } from '../services/settings';
-import { grossForPackage } from '../../supabase/functions/_shared/pricing';
+import { grossForPackage, promoForPackage, effectivePromoPercent, promoMinPrice } from '../../supabase/functions/_shared/pricing';
 import type { DiscountKind } from '../services/discount';
 import { previewDiscountCode } from '../services/discount';
 import { X, Loader2 } from 'lucide-react';
@@ -154,10 +154,78 @@ const CITIES = [
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const BASE = import.meta.env.BASE_URL; // '/' on the custom domain (atemastudio.xyz)
 
+// ── «هدية من أتيما» — the standing gift on the upper tiers ────────────────────
+// `Promo` is the offer resolved from app_settings (pct 0 = no offer). The
+// riyal amount is promoForPackage — the same function the create-booking
+// Edge Function calls, so the ribbon can never promise a different number
+// from the one she is charged.
+type Promo = { pct: number; min: number };
+const NO_PROMO: Promo = { pct: 0, min: 0 };
+const promoOff = (pkg: Package | undefined, promo: Promo) =>
+  pkg ? promoForPackage({ price: pkg.price, percent: promo.pct, minPrice: promo.min }) : 0;
+const fmtPct = (lang: Lang, pct: number) =>
+  lang === 'ar' ? `${pct.toLocaleString('ar-SA')}٪` : `${pct}%`;
+
+/** Diagonal corner sash. Sits on the corner opposite the package badge (the
+ *  badge takes the reading-start corner), inside the photo's overflow:hidden.
+ *  Gold sash with T.blush ink: dark ink on Noir's champagne gold, ivory ink
+ *  on Atelier's bronze — readable in both themes without a literal. */
+function PromoRibbon({ lang, pct }: { lang: Lang; pct: number }) {
+  const ar = lang === 'ar';
+  return (
+    <div aria-label={tx(lang, `هدية من أتيما — خصم ${pct}٪`, `A gift from ATEMA — ${pct}% off`)}
+      style={{
+        position:'absolute', top:'40px', width:'210px', textAlign:'center',
+        ...(ar ? { left:'-55px', transform:'rotate(-45deg)' }
+               : { right:'-55px', transform:'rotate(45deg)' }),
+        background:`linear-gradient(90deg, ${T.goldLt}, ${T.gold} 50%, ${T.goldLt})`,
+        color: T.blush,
+        padding:'5px 0', zIndex:2, pointerEvents:'none',
+        fontFamily:'Tajawal, sans-serif', fontSize:'0.68rem', fontWeight:700,
+        letterSpacing: ar ? 0 : '0.08em', lineHeight:1.25,
+        boxShadow:'0 3px 10px rgba(0,0,0,0.3)',
+      }}>
+      {tx(lang, 'هدية من أتيما', 'ATEMA GIFT')} · {fmtPct(lang, pct)}
+    </div>
+  );
+}
+
+/** List price struck through above the gifted price. */
+function GiftedPrice({ lang, pkg, off, size }: { lang: Lang; pkg: Package; off: number; size: string }) {
+  return (
+    <span style={{ display:'inline-flex', flexDirection:'column', lineHeight:1 }}>
+      {off > 0 && (
+        <span style={{ fontFamily:"'Cormorant Garamond', serif", fontSize:'0.95rem',
+          color: T.taupe, textDecoration:'line-through', opacity:0.75, marginBottom:'4px' }}>
+          {pkg.price.toLocaleString()}
+        </span>
+      )}
+      <span style={{ display:'inline-flex', alignItems:'baseline', gap:'6px' }}>
+        <span style={{ fontFamily:"'Cormorant Garamond', serif", fontSize: size,
+          fontWeight:600, color: T.gold, lineHeight:1 }}>
+          {(pkg.price - off).toLocaleString()}
+        </span>
+        <span style={{ fontSize:'0.75rem', color: T.taupe,
+          fontFamily: lang==='ar' ? 'Tajawal, sans-serif' : 'Inter, sans-serif' }}>
+          {lang==='ar' ? 'ر.س' : 'SAR'}
+        </span>
+      </span>
+      {off > 0 && (
+        <span style={{ fontFamily:'Tajawal, sans-serif', fontSize:'0.68rem', color: T.gold,
+          marginTop:'5px', letterSpacing:0 }}>
+          {tx(lang, `هدية من أتيما: ${off.toLocaleString('ar-SA')} ر.س`, `ATEMA gift: ${off.toLocaleString()} SAR off`)}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // ── Package Card ──────────────────────────────────────────────────────────────
-function PkgCard({ pkg, lang, selected, onSelect, onDetails }: {
+function PkgCard({ pkg, lang, selected, onSelect, onDetails, promo = NO_PROMO }: {
   pkg: Package; lang: Lang; selected: boolean; onSelect: () => void; onDetails: () => void;
+  promo?: Promo;
 }) {
+  const off = promoOff(pkg, promo);
   const [photoOk, setPhotoOk] = useState(true);
   const visual = getVisual(pkg);
   const lightCard = pkg.price < 8500;
@@ -194,6 +262,7 @@ function PkgCard({ pkg, lang, selected, onSelect, onDetails }: {
         {/* Overlay */}
         <div style={{ position:'absolute', inset:0,
           background:'linear-gradient(to bottom, transparent 40%, rgba(36,25,16,0.32) 100%)' }} />
+        {off > 0 && <PromoRibbon lang={lang} pct={promo.pct} />}
         {/* Badge — dark brown gradient pill with bright ivory ink, readable on
             both themes (T.champagne resolves dark in noir, so we lock the
             badge text to a literal ivory). */}
@@ -239,14 +308,7 @@ function PkgCard({ pkg, lang, selected, onSelect, onDetails }: {
 
         {/* Price */}
         <div style={{ display:'flex', alignItems:'baseline', gap:'6px', margin:'12px 0' }}>
-          <span style={{ fontFamily:"'Cormorant Garamond', serif", fontSize:'1.85rem',
-            fontWeight:600, color: T.gold, lineHeight:1 }}>
-            {pkg.price.toLocaleString()}
-          </span>
-          <span style={{ fontSize:'0.72rem', color: T.taupe,
-            fontFamily: lang==='ar'?'Tajawal':'Inter' }}>
-            {lang==='ar' ? 'ر.س' : 'SAR'}
-          </span>
+          <GiftedPrice lang={lang} pkg={pkg} off={off} size="1.85rem" />
         </div>
 
         {/* Features — bilingual via getLocalizedFeatures (features_en
@@ -278,9 +340,11 @@ function PkgCard({ pkg, lang, selected, onSelect, onDetails }: {
 }
 
 // ── Package Details Modal ─────────────────────────────────────────────────────
-function PkgDetailsModal({ pkg, lang, selected, onSelect, onClose }: {
+function PkgDetailsModal({ pkg, lang, selected, onSelect, onClose, promo = NO_PROMO }: {
   pkg: Package; lang: Lang; selected: boolean; onSelect: () => void; onClose: () => void;
+  promo?: Promo;
 }) {
+  const off = promoOff(pkg, promo);
   const [photoOk, setPhotoOk] = useState(true);
   const visual = getVisual(pkg);
 
@@ -343,19 +407,22 @@ function PkgDetailsModal({ pkg, lang, selected, onSelect, onClose }: {
           </div>
         </div>
 
+        {off > 0 && (
+          <div style={{ background:`linear-gradient(90deg, ${T.goldLt}, ${T.gold} 50%, ${T.goldLt})`,
+            color: T.blush, textAlign:'center', padding:'7px 12px',
+            fontFamily:'Tajawal, sans-serif', fontSize:'0.8rem', fontWeight:700 }}>
+            {tx(lang, `هدية من أتيما — خصم ${fmtPct('ar', promo.pct)} على هذه الباقة`,
+                      `A gift from ATEMA — ${promo.pct}% off this package`)}
+          </div>
+        )}
+
         {/* Body */}
         <div style={{ padding:'24px 24px 28px' }}>
           {/* Price + hours */}
           <div style={{ display:'flex', alignItems:'baseline', justifyContent:'space-between',
             marginBottom:'20px' }}>
             <div style={{ display:'flex', alignItems:'baseline', gap:'6px' }}>
-              <span style={{ fontFamily:"'Cormorant Garamond',serif", fontSize:'2.2rem',
-                fontWeight:600, color: T.gold, lineHeight:1 }}>
-                {pkg.price.toLocaleString()}
-              </span>
-              <span style={{ fontSize:'0.8rem', color: T.taupe, fontFamily:'Tajawal,sans-serif' }}>
-                {lang==='ar' ? 'ر.س' : 'SAR'}
-              </span>
+              <GiftedPrice lang={lang} pkg={pkg} off={off} size="2.2rem" />
             </div>
             {pkg.duration_hours > 0 && (
               <div style={{ background: T.cream, borderRadius:'10px', padding:'4px 12px',
@@ -531,8 +598,10 @@ function MobileDiscount({ lang, grossSubtotal, subtotal, applied, onApply, onCle
 
 function SummaryPanel({
   lang, pkg, addonLines, subtotal, vat, total, vatEnabled, onBook,
-  grossSubtotal, applied, onApplyDiscount, onClearDiscount, noPrint = false,
+  grossSubtotal, applied, onApplyDiscount, onClearDiscount, noPrint = false, promo = NO_PROMO,
 }: {
+  /** The standing gift — shown as its own line under the package price. */
+  promo?: Promo;
   lang: Lang; pkg: Package | undefined; addonLines: AddonLine[];
   /** Show the «بدون طباعة» deduction as its own line. Without it the panel
    *  lists the full package price and then a smaller subtotal, which reads
@@ -563,6 +632,18 @@ function SummaryPanel({
               {pkg.price.toLocaleString()}
             </span>
           </div>
+
+          {promoOff(pkg, promo) > 0 && (
+            <div style={{ display:'flex', justifyContent:'space-between',
+              marginBottom:'10px', fontSize:'0.8rem' }}>
+              <span style={{ color: T.gold, fontFamily:'Tajawal,sans-serif' }}>
+                − {tx(lang, `هدية من أتيما (${fmtPct('ar', promo.pct)})`, `ATEMA gift (${promo.pct}%)`)}
+              </span>
+              <span style={{ color: T.gold, fontFamily:"'Cormorant Garamond',serif" }}>
+                −{promoOff(pkg, promo).toLocaleString()}
+              </span>
+            </div>
+          )}
 
           {noPrint && (pkg.no_print_discount ?? 0) > 0 && (
             <div style={{ display:'flex', justifyContent:'space-between',
@@ -734,9 +815,10 @@ const EMAIL_REQUIRED_ABOVE_SAR = 5000;
 // ── Booking Form Modal ────────────────────────────────────────────────────────
 function BookingFormModal({
   lang, pkg, total, activeAddons, addonLines, addTotal, vatEnabled, settings,
-  appliedDiscount, noPrint, onClose,
+  appliedDiscount, noPrint, onClose, promo = NO_PROMO,
 }: {
   lang: Lang; pkg: Package | undefined; total: number;
+  promo?: Promo;
   /** She declined the printed album — carried into the payload, the contract
    *  and the invoice. Only ever true for a tier that offers the choice; the
    *  Edge Function re-checks it against the package row regardless. */
@@ -877,12 +959,15 @@ function BookingFormModal({
     submittingRef.current = true;
 
     const cityFee  = CITIES.find(c => c.value === form.city)?.fee ?? 0;
+    const promoAmt = promoOff(pkg, promo);
     const grossSub = grossForPackage({
       price: pkg?.price ?? 0,
       noPrint,
       noPrintEnabled: pkg?.no_print_enabled,
       noPrintDiscount: pkg?.no_print_discount,
+      promoPercent: promo.pct, promoMinPrice: promo.min,
     }) + addTotal + cityFee;
+    const promoDoc = promoAmt > 0 && pkg ? { percent: promo.pct, amount: promoAmt, listPrice: pkg.price } : null;
     const discAmt  = appliedDiscount
       ? Math.min(appliedDiscount.amount, grossSub)
       : 0;
@@ -962,6 +1047,7 @@ function BookingFormModal({
         } : null,
         grossSubtotal:   grossSub,
         noPrint,
+        promo:           promoDoc,
       });
       setContractHTML(cHTML);
       saveContract(response.id, response.bookingRef, cHTML);
@@ -993,6 +1079,7 @@ function BookingFormModal({
         } : null,
         grossSubtotal:  grossSub,
         noPrint,
+        promo:          promoDoc,
       });
       setInvoiceHTML(iHTML);
       saveInvoice(response.id, response.bookingRef, invNumber, iHTML, fullTotal);
@@ -1394,6 +1481,8 @@ export default function BookingPage() {
   const { addons } = useAddonsData();
   const { settings } = useAppSettings();
   const vatEnabled = settings.vat_enabled;
+  // «هدية من أتيما» — resolved once; fails closed (no offer) until settings load.
+  const promo: Promo = { pct: effectivePromoPercent(settings), min: promoMinPrice(settings) };
   // Shared lang preference (persists across pages via localStorage + RTL/LTR sync)
   const { lang, setLang } = useLang();
   // Initial tab can be pre-selected via navigation state (e.g. the homepage
@@ -1456,6 +1545,7 @@ export default function BookingPage() {
     noPrint,
     noPrintEnabled: pkg?.no_print_enabled,
     noPrintDiscount: pkg?.no_print_discount,
+    promoPercent: promo.pct, promoMinPrice: promo.min,
   });
   const grossSubtotal = pkgGross + addTotal;
   // Re-validate the applied discount when the basket changes — if the new
@@ -1485,7 +1575,11 @@ export default function BookingPage() {
   // safety if the migration hasn't been run yet against this DB.
   const basePkg        = packages.find(p => p.active && p.is_custom_base)
                        ?? [...activePackages].sort((a, b) => a.price - b.price)[0];
-  const customGrossSubtotal = (basePkg?.price ?? 0) + addTotal;
+  // Through grossForPackage so the custom tab can't disagree with the server
+  // if the owner ever lowers the gift threshold to the foundation's price.
+  const customGrossSubtotal = grossForPackage({
+    price: basePkg?.price ?? 0, promoPercent: promo.pct, promoMinPrice: promo.min,
+  }) + addTotal;
   const customDiscountAmount = appliedDiscount
     ? Math.min(appliedDiscount.amount, customGrossSubtotal)
     : 0;
@@ -1737,6 +1831,7 @@ export default function BookingPage() {
                 <div className="fade-up">
                   <PackageComparison
                     packages={activePackages}
+                    promoPercent={promo.pct} promoMinPrice={promo.min}
                     lang={lang}
                     vatEnabled={vatEnabled}
                     selectedId={selectedPkg}
@@ -1758,7 +1853,7 @@ export default function BookingPage() {
                 ) : activePackages.map((p, i) => (
                   <div key={p.id} className="fade-up"
                     style={{ animationDelay: `${i * 0.06}s` }}>
-                    <PkgCard pkg={p} lang={lang}
+                    <PkgCard pkg={p} lang={lang} promo={promo}
                       selected={selectedPkg === p.id}
                       onSelect={() => setSelectedPkg(p.id)}
                       onDetails={() => setDetailPkg(p)} />
@@ -1832,7 +1927,7 @@ export default function BookingPage() {
             {/* Desktop sidebar */}
             {!isMobile && (
               <div style={{ width:'300px', flexShrink:0, position:'sticky', top:'20px' }}>
-                <SummaryPanel lang={lang} pkg={pkg} addonLines={addonLines} noPrint={noPrint}
+                <SummaryPanel lang={lang} pkg={pkg} addonLines={addonLines} noPrint={noPrint} promo={promo}
                   subtotal={subtotal} vat={vat} total={total} vatEnabled={vatEnabled}
                   grossSubtotal={grossSubtotal}
                   applied={appliedDiscount}
@@ -1985,7 +2080,7 @@ export default function BookingPage() {
               {/* Desktop sidebar for custom tab */}
               {!isMobile && (
                 <div style={{ width:'300px', flexShrink:0, position:'sticky', top:'20px' }}>
-                  <SummaryPanel lang={lang} pkg={basePkg} addonLines={addonLines}
+                  <SummaryPanel lang={lang} pkg={basePkg} addonLines={addonLines} promo={promo}
                     subtotal={customSubtotal} vat={customVat} total={customTotal} vatEnabled={vatEnabled}
                     grossSubtotal={customGrossSubtotal}
                     applied={appliedDiscount}
@@ -2111,7 +2206,7 @@ export default function BookingPage() {
 
       {/* ── PACKAGE DETAILS MODAL ── */}
       {detailPkg && (
-        <PkgDetailsModal lang={lang} pkg={detailPkg}
+        <PkgDetailsModal lang={lang} pkg={detailPkg} promo={promo}
           selected={selectedPkg === detailPkg.id}
           onSelect={() => setSelectedPkg(detailPkg.id)}
           onClose={() => setDetailPkg(null)} />
@@ -2119,7 +2214,7 @@ export default function BookingPage() {
 
       {/* ── BOOKING FORM MODAL ── */}
       {showForm && (
-        <BookingFormModal lang={lang} pkg={activePkg} total={activeTotal}
+        <BookingFormModal lang={lang} pkg={activePkg} total={activeTotal} promo={promo}
           activeAddons={activeAddonSet}
           addonLines={addonLines} addTotal={addTotal}
           vatEnabled={vatEnabled} settings={settings}

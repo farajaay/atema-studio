@@ -364,6 +364,19 @@ src/
   `'paid'` on a CHECK violation (23514) so they survive a database without
   the migration. See `docs/MANUAL.md` §13o.
 
+### 4.13 «هدية من أتيما» (standing gift on the upper tiers)
+- A % off the **list price** of every package priced ≥ a threshold
+  (15% from 5,500 at launch). Admin-editable in «إعدادات النظام»
+  (`app_settings.promo_*`). Math is `promoForPackage()` /
+  `effectivePromoPercent()` in `_shared/pricing.ts`, folded into
+  `grossForPackage()` — don't compute it anywhere else.
+- **Snapshot, not live:** `bookings.promo_percent` is written by
+  `create-booking`; `change-booking` re-applies the booking's OWN percentage,
+  never the current setting. Fails closed when the columns are absent.
+- Documents carry an optional `promo` field (both mirrors of contract +
+  invoice); `documents.ts` rebuilds it from `promo_amount`. See
+  `docs/MANUAL.md` §13q.
+
 ## 5. The booking flow (one-breath summary)
 
 ```
@@ -485,6 +498,10 @@ Full detail: [`PROJECT.md` §4](./PROJECT.md) and
     its first result set names whatever was bare.)
   - `database/migrations-2026-10-films-flag.sql` (`app_settings.films_enabled`
     — the admin «صفحة الأفلام» switch; default off)
+  - `database/migrations-2026-12-signature-gift.sql` («هدية من أتيما» —
+    `app_settings.promo_enabled/percent/min_price` (default on · 15% · 5,500),
+    `bookings.promo_percent/promo_amount` snapshot, anon-insert guard trigger.
+    Until applied the offer does not exist — no sash, no price change.)
   - `database/seed-packages-2026-05.sql` (6 packages + 11 add-ons — required
     if `packages` table is empty; the booking flow falls back to the DEMO
     catalogue without it, but the Edge Function still needs real rows to

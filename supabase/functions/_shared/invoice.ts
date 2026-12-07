@@ -47,6 +47,10 @@ export interface InvoiceData {
     value:  number;
   } | null;
   grossSubtotal?: number;
+  /** «هدية من أتيما» — riyals taken off the package's list price at booking
+   *  time (bookings.promo_amount). Null/absent → no gift line. Values are
+   *  numbers from the server, never customer text. */
+  promo?: { percent: number; amount: number; listPrice?: number } | null;
   /** «بدون طباعة» — the tier was sold without its printed album. The line
    *  item has to say so: the ZATCA invoice describes what was actually
    *  supplied, and the package price here is already the discounted one. */
@@ -201,7 +205,7 @@ export function generateInvoiceHTML(d: InvoiceData): string {
       </thead>
       <tbody>
         <tr>
-          <td><strong>${esc(d.packageNameAr)}</strong>${d.noPrint ? ` <span style="color:${STATIONERY.inkFaint}">— بدون طباعة</span>` : ''} <span style="color:${STATIONERY.inkFaint}">(${esc(d.packageNameEn)}${d.noPrint ? ' — no printing' : ''})</span></td>
+          <td><strong>${esc(d.packageNameAr)}</strong>${d.noPrint ? ` <span style="color:${STATIONERY.inkFaint}">— بدون طباعة</span>` : ''} <span style="color:${STATIONERY.inkFaint}">(${esc(d.packageNameEn)}${d.noPrint ? ' — no printing' : ''})</span>${d.promo && d.promo.amount > 0 ? `<br><span style="color:${STATIONERY.goldDeep};font-size:11px">هدية من أتيما ${fmt(Number(d.promo.percent))}٪ — خصم ${fmt(Number(d.promo.amount))} ر.س من سعر الباقة / ATEMA gift ${fmt(Number(d.promo.percent))}% off the package</span>` : ''}</td>
           <td>${fmt(d.subtotal - d.addons.reduce((s, a) => s + a.price * (a.qty ?? 1), 0))}</td>
         </tr>
         ${addonRows}

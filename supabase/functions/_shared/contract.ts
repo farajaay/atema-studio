@@ -40,6 +40,10 @@ export interface ContractData {
     value:  number;
   } | null;
   grossSubtotal?: number;
+  /** «هدية من أتيما» — riyals taken off the package's list price at booking
+   *  time (bookings.promo_amount). Null/absent → no gift line. Values are
+   *  numbers from the server, never customer text. */
+  promo?: { percent: number; amount: number; listPrice?: number } | null;
   /** Installment schedule (خطة التقسيط) — when present, the payment article
    *  and financial boxes render the actual plan instead of the default 50/50
    *  wording. seq 1 is the deposit. Never set at booking time (plans are
@@ -192,6 +196,15 @@ export function generateContractHTML(d: ContractData): string {
     </table>
 
     <h2>الملخص المالي</h2>
+    ${d.promo && d.promo.amount > 0 ? `
+    <div style="background:${STATIONERY.paperWarn};border:1px solid ${STATIONERY.borderDash};border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:${STATIONERY.warnInk};line-height:1.7">
+      <div style="font-weight:700;color:${STATIONERY.goldDeep};margin-bottom:4px">هدية من أتيما</div>
+      <div>
+        ${fmt(Number(d.promo.percent))}٪ من سعر الباقة${d.promo.listPrice ? ` (${fmt(Number(d.promo.listPrice))} ر.س)` : ''}
+        &nbsp;·&nbsp;
+        قيمة الهدية: <strong>${fmt(Number(d.promo.amount))} ر.س</strong> — مخصومة من المبلغ أعلاه
+      </div>
+    </div>` : ''}
     ${d.discount ? `
     <div style="background:${STATIONERY.paperWarn};border:1px solid ${STATIONERY.borderDash};border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:${STATIONERY.warnInk};line-height:1.7">
       <div style="font-weight:700;color:${STATIONERY.goldDeep};margin-bottom:4px">خصم مطبّق</div>

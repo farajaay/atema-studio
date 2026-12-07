@@ -2,7 +2,7 @@
 // Global VAT toggle + seller VAT# / CR# (required when enabling).
 
 import { useState } from 'react';
-import { Settings, Receipt, Building, X, Save, AlertCircle, CheckCircle2, Loader2, Palette, MessageCircle, CreditCard, Mail, Film } from 'lucide-react';
+import { Settings, Receipt, Building, X, Save, AlertCircle, CheckCircle2, Loader2, Palette, MessageCircle, CreditCard, Mail, Film, Gift } from 'lucide-react';
 import { resendPhotographerBriefs } from '../services/photographerBriefs';
 import type { AppSettings, ThemeName } from '../services/settings';
 
@@ -53,6 +53,12 @@ export default function AppSettingsPanel({ settings, onSave }: {
     <span style={pill('#dc2626')}><X size={11} /> مخفية</span>
   );
 
+  const promoBadge = settings.promo_enabled ? (
+    <span style={pill('#059669')}><CheckCircle2 size={11} /> {settings.promo_percent}٪ من {settings.promo_min_price.toLocaleString('ar-SA')} ر.س</span>
+  ) : (
+    <span style={pill('#dc2626')}><X size={11} /> متوقفة</span>
+  );
+
   const waBadge = settings.wa_enabled ? (
     <span style={pill('#059669')}><CheckCircle2 size={11} /> مفعّلة</span>
   ) : (
@@ -90,6 +96,7 @@ export default function AppSettingsPanel({ settings, onSave }: {
         <Field icon={<Receipt size={14} />}        label="ضريبة القيمة المضافة" valueNode={vatBadge} />
         <Field icon={<MessageCircle size={14} />}  label="رسائل واتساب التلقائية" valueNode={waBadge} />
         <Field icon={<Film size={14} />}           label="صفحة الأفلام" valueNode={filmsBadge} />
+        <Field icon={<Gift size={14} />}           label="هدية من أتيما" valueNode={promoBadge} />
         <Field icon={<CreditCard size={14} />}     label="طرق الدفع المفعّلة" value={paymentMethodsList} />
         <Field icon={<Building size={14} />}       label="اسم البائع" value={settings.seller_name_ar} />
         <Field icon={<Palette size={14} />}        label="ثيم الموقع"
@@ -144,6 +151,7 @@ function SettingsEditModal({ initial, onClose, onSave }: {
     vat_enabled: boolean; vat_number: string; cr_number: string;
     seller_name_ar: string; seller_name_en: string; theme: ThemeName;
     wa_enabled: boolean; films_enabled: boolean;
+    promo_enabled: boolean; promo_percent: number; promo_min_price: number;
     payment_card_enabled: boolean; payment_mada_enabled: boolean;
     payment_applepay_enabled: boolean; payment_transfer_enabled: boolean;
   };
@@ -158,6 +166,9 @@ function SettingsEditModal({ initial, onClose, onSave }: {
   const [theme,         setTheme]         = useState<ThemeName>(initial.theme);
   const [waOn,          setWaOn]          = useState(initial.wa_enabled);
   const [filmsOn,       setFilmsOn]       = useState(initial.films_enabled);
+  const [promoOn,       setPromoOn]       = useState(initial.promo_enabled);
+  const [promoPct,      setPromoPct]      = useState(String(initial.promo_percent));
+  const [promoMin,      setPromoMin]      = useState(String(initial.promo_min_price));
   const [cardOn,        setCardOn]        = useState(initial.payment_card_enabled);
   const [madaOn,        setMadaOn]        = useState(initial.payment_mada_enabled);
   const [appleOn,       setAppleOn]       = useState(initial.payment_applepay_enabled);
@@ -178,8 +189,20 @@ function SettingsEditModal({ initial, onClose, onSave }: {
         setErr('السجل التجاري مطلوب لتفعيل ضريبة القيمة المضافة'); return;
       }
     }
+    const pct = Number(promoPct);
+    const min = Number(promoMin);
+    if (promoOn) {
+      if (!Number.isInteger(pct) || pct < 1 || pct > 50) {
+        setErr('نسبة الهدية يجب أن تكون رقمًا صحيحًا بين 1 و 50'); return;
+      }
+      if (!Number.isFinite(min) || min < 0) {
+        setErr('حدّ الأسعار المشمولة يجب أن يكون رقمًا موجبًا'); return;
+      }
+    }
     setSaving(true);
     const ok = await onSave({
+      promo_enabled:             promoOn,
+      ...(promoOn ? { promo_percent: pct, promo_min_price: Math.round(min) } : {}),
       vat_enabled:               vatOn,
       vat_number:                vatNum.trim(),
       cr_number:                 crNum.trim(),
@@ -315,6 +338,46 @@ function SettingsEditModal({ initial, onClose, onSave }: {
               </div>
               <Toggle on={filmsOn} onChange={setFilmsOn} />
             </label>
+          </div>
+
+          {/* «هدية من أتيما» — standing gift on the upper tiers */}
+          <div style={{
+            border: `1px solid ${C.sand}`,
+            borderRadius: 12, padding: '14px 16px', marginBottom: 18,
+          }}>
+            <label style={{ display: 'flex', justifyContent: 'space-between',
+              alignItems: 'center', cursor: 'pointer', gap: 12 }}>
+              <div>
+                <div style={{ fontWeight: 700, color: C.black, fontSize: 14, marginBottom: 4 }}>
+                  هدية من أتيما
+                </div>
+                <div style={{ fontSize: 12, color: C.taupe }}>
+                  {promoOn
+                    ? 'شريط «هدية من أتيما» على الباقات المشمولة، والخصم يُحتسب في الحجز والعقد والفاتورة'
+                    : 'متوقفة — لا شريط ولا خصم على الحجوزات الجديدة (الحجوزات السابقة تحتفظ بهديتها)'}
+                </div>
+              </div>
+              <Toggle on={promoOn} onChange={setPromoOn} />
+            </label>
+            {promoOn && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
+                <label style={{ fontSize: 12, color: C.taupe }}>
+                  النسبة (٪)
+                  <input type="number" min={1} max={50} step={1} inputMode="numeric"
+                    value={promoPct} onChange={e => setPromoPct(e.target.value)}
+                    style={promoInput} />
+                </label>
+                <label style={{ fontSize: 12, color: C.taupe }}>
+                  للباقات من سعر (ر.س)
+                  <input type="number" min={0} step={100} inputMode="numeric"
+                    value={promoMin} onChange={e => setPromoMin(e.target.value)}
+                    style={promoInput} />
+                </label>
+                <div style={{ gridColumn: '1 / -1', fontSize: 11, color: C.taupe, lineHeight: 1.6 }}>
+                  تُطبّق على الحجوزات الجديدة فقط. كل حجز يحتفظ بالنسبة التي حُجز بها، حتى لو غيّرتِها لاحقًا.
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Payment methods toggles */}
@@ -551,3 +614,10 @@ function pill(color: string): React.CSSProperties {
     background: color + '15', color, border: `1px solid ${color}40`,
   };
 }
+
+const promoInput: React.CSSProperties = {
+  display: 'block', width: '100%', marginTop: 4, padding: '8px 10px',
+  borderRadius: 8, border: '1px solid var(--a-border-strong)',
+  background: 'var(--a-surface)', color: 'var(--a-text)',
+  fontFamily: 'Tajawal, sans-serif', fontSize: 14,
+};

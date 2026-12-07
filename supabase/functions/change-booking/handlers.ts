@@ -17,7 +17,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { clampText, CITY_FEES, extractCityKey } from '../_shared/validation.ts';
 import { canReschedule, validateNewDate, daysBetween } from '../_shared/reschedule.ts';
-import { sumActiveAddons, grossForPackage, isNoPrint } from '../_shared/pricing.ts';
+import { sumActiveAddons, grossForPackage, isNoPrint, clampPromoPercent, promoMinPrice, promoForPackage } from '../_shared/pricing.ts';
 import { computePackageChange } from '../_shared/change.ts';
 import { generateOtp, hashOtp, verifyOtp, OTP_TTL_MS } from '../_shared/otp.ts';
 import { renderChangeOtpEmail } from '../_shared/email-otp.ts';
@@ -138,13 +138,15 @@ export async function routeChangeRequest(supabase: any, body: any, env: HandlerE
   // Global WA gate — read once, passed to notify-capable handlers.
   // request_otp is security-critical and intentionally ungated.
   const { data: settingsRow } = await supabase
-    .from('app_settings').select('wa_enabled').limit(1).maybeSingle();
+    // `*`: also carries promo_min_price when the promo migration is applied.
+    .from('app_settings').select('*').limit(1).maybeSingle();
   const waEnabled = settingsRow?.wa_enabled ?? false;
+  const promoMin  = promoMinPrice(settingsRow);
 
   switch (action) {
     case 'reschedule':     return await handleReschedule(supabase, booking, body, waEnabled, env);
     case 'request_otp':    return await handleRequestOtp(supabase, booking, env);
-    case 'change_package': return await handleChangePackage(supabase, booking, body, waEnabled, env);
+    case 'change_package': return await handleChangePackage(supabase, booking, body, waEnabled, env, promoMin);
     default:               return fail('unsupported_action', 400);
   }
 }
@@ -264,7 +266,7 @@ export async function handleRequestOtp(supabase: any, booking: any, env: Handler
 }
 
 // ── Change package / add-ons (Phase 2) ───────────────────────────────────────
-export async function handleChangePackage(supabase: any, booking: any, body: any, waEnabled: boolean, env: HandlerEnv): Promise<Response> {
+export async function handleChangePackage(supabase: any, booking: any, body: any, waEnabled: boolean, env: HandlerEnv, promoMin?: number): Promise<Response> {
   // Money path → require a valid, unexpired, unconsumed OTP.
   const otpCode = clampText(body.otp, 12);
   const { data: otpRow } = await supabase.from('booking_otps')
@@ -328,11 +330,17 @@ export async function handleChangePackage(supabase: any, booking: any, body: any
     noPrint: booking.no_print === true,
     noPrintEnabled: (pkg as any).no_print_enabled === true,
   });
+  const promoPercent = clampPromoPercent(booking.promo_percent ?? 0);
+  const newPromoAmount = promoForPackage({ price: Number(pkg.price), percent: promoPercent, minPrice: promoMin });
   const newGross = grossForPackage({
     price: pkg.price,
     noPrint: booking.no_print === true,
     noPrintEnabled: (pkg as any).no_print_enabled === true,
     noPrintDiscount: (pkg as any).no_print_discount,
+    // «هدية من أتيما» — HER snapshot (bookings.promo_percent), never the live
+    // setting: a booking made before the offer has none; one made under it
+    // keeps it even if the owner later edits or switches the offer off.
+    promoPercent, promoMinPrice: promoMin,
   }) + addonsTotal + cityFee;
   // Preserve the originally-redeemed discount (don't re-redeem / re-deplete).
   const discountAmount = Math.max(0, Math.min(Number(booking.discount_amount ?? 0), newGross));
@@ -356,6 +364,14 @@ export async function handleChangePackage(supabase: any, booking: any, body: any
     }).eq('id', booking.id));
   }
   if (updErr) return fail('update_failed', 500, updErr.message);
+
+  // Best-effort: keep the documents' gift line in step with the new tier
+  // (silently skips if the promo migration hasn't been applied).
+  if (promoPercent > 0) {
+    await supabase.from('bookings')
+      .update({ promo_amount: newPromoAmount > 0 ? newPromoAmount : null }).eq('id', booking.id)
+      .then(undefined, (e: unknown) => console.warn('promo_amount update skipped:', e));
+  }
 
   // Best-effort: persist outstanding top-up amount (silently skips if
   // migrations-2026-06-topup.sql hasn't been run yet).

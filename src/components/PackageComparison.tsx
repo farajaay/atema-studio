@@ -10,6 +10,7 @@
 
 import { Check, Minus, Film, Clock, Image as ImageIcon, BookOpen, Crown } from 'lucide-react';
 import type { Package } from '../hooks/usePackagesData';
+import { promoForPackage } from '../../supabase/functions/_shared/pricing';
 
 interface Props {
   packages: Package[];
@@ -17,6 +18,9 @@ interface Props {
   vatEnabled: boolean;
   selectedId: number | null;
   onSelect: (id: number) => void;
+  /** «هدية من أتيما» — resolved offer; 0 = none. */
+  promoPercent?: number;
+  promoMinPrice?: number;
 }
 
 interface Row {
@@ -70,8 +74,9 @@ const ROWS: Row[] = [
 ];
 
 export default function PackageComparison({
-  packages, lang, vatEnabled, selectedId, onSelect,
+  packages, lang, vatEnabled, selectedId, onSelect, promoPercent = 0, promoMinPrice = 0,
 }: Props) {
+  const off = (p: Package) => promoForPackage({ price: p.price, percent: promoPercent, minPrice: promoMinPrice });
   if (!packages.length) return null;
 
   const headerStyle: React.CSSProperties = {
@@ -157,14 +162,30 @@ export default function PackageComparison({
                     }}>
                       {lang === 'ar' ? p.name_ar : p.name_en}
                     </div>
+                    {off(p) > 0 && (
+                      <div style={{
+                        fontFamily: "'Cormorant Garamond', serif", fontSize: '0.9rem',
+                        color: 'var(--a-text-muted)', textDecoration: 'line-through', marginBottom: '3px',
+                      }}>
+                        {p.price.toLocaleString()}
+                      </div>
+                    )}
                     <div style={{
                       fontFamily: "'Cormorant Garamond', serif",
                       fontSize: '1.4rem',
                       color: 'var(--a-gold)',
                       lineHeight: 1,
                     }}>
-                      {p.price.toLocaleString()}
+                      {(p.price - off(p)).toLocaleString()}
                     </div>
+                    {off(p) > 0 && (
+                      <div style={{
+                        fontFamily: "'Tajawal', sans-serif", fontSize: '0.64rem',
+                        color: 'var(--a-gold)', marginTop: '4px',
+                      }}>
+                        {lang === 'ar' ? `هدية من أتيما · ${promoPercent}٪` : `ATEMA gift · ${promoPercent}%`}
+                      </div>
+                    )}
                     <div style={{
                       fontFamily: lang === 'ar' ? "'Tajawal', sans-serif" : 'inherit',
                       fontSize: '0.66rem',

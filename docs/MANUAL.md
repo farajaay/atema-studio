@@ -1347,6 +1347,42 @@ Code: `supabase/functions/_shared/email-photographer.ts` (pure, tested in
 `src/services/photographer-brief.test.ts`), wired in `create-booking` and
 `change-booking/handlers.ts`.
 
+## 13q. «هدية من أتيما» — the standing gift on the upper tiers (December 2026)
+
+A permanent percentage off every package priced **at or above** a threshold —
+launched at **15% from 5,500 ر.س** (الكلاسيكية · الملكية · التوقيع · الكوتور).
+Brides see a gold diagonal sash «هدية من أتيما · ١٥٪» on those cards, the list
+price struck through above the gifted price, a gift strip in the package
+popup, a «− هدية من أتيما» line in the order summary, and a gift line in the
+contract and the tax invoice.
+
+**Changing it:** إعدادات النظام → تعديل → «هدية من أتيما». Switch it on/off,
+set the percentage (1–50) and the price threshold. Saved changes reach the
+site on the next page load.
+
+**What a change does — and does not — touch:**
+- New bookings use the setting in force when they are made.
+- Every booking keeps the percentage it was made with (`bookings.promo_percent`).
+  Editing or switching off the offer never re-prices an existing booking, and
+  bookings made before the offer existed never gain one.
+- If a bride booked under the offer and later upgrades from her manage link
+  into a qualifying tier, her booked percentage applies to the new tier.
+- Order of deductions: gift on the list price → «بدون طباعة» fixed amount →
+  any discount code on what remains → VAT.
+
+**Engineering:** all math is `promoForPackage()` / `effectivePromoPercent()`
+in `supabase/functions/_shared/pricing.ts` (pure, unit-tested in
+`src/services/promo-pricing.test.ts`), folded into `grossForPackage()` so the
+booking page, `create-booking` and `change-booking` share one implementation.
+The server reads the percentage from `app_settings`, never from the request.
+A trigger stops the anonymous insert fallback from planting a gift.
+Requires `database/migrations-2026-12-signature-gift.sql`; until it is applied
+the offer does not exist anywhere (fails closed — no sash, no price change).
+
+> **Compliance note:** Saudi Ministry of Commerce rules on advertised
+> discounts (licensing, genuine reference prices) may apply to a "permanent"
+> struck-through price. Confirm with the studio's adviser before promoting it.
+
 ## 14. Future enhancements (parked)
 
 **Already shipped (do not re-build):**

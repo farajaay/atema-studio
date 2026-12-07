@@ -34,7 +34,7 @@ import {
   clampText,
   CITY_FEES,
 } from '../_shared/validation.ts';
-import { sumActiveAddons, clampDiscount, computeBookingTotals, grossForPackage, isNoPrint } from '../_shared/pricing.ts';
+import { sumActiveAddons, clampDiscount, computeBookingTotals, grossForPackage, isNoPrint, effectivePromoPercent, promoMinPrice, promoForPackage } from '../_shared/pricing.ts';
 import { sendEmail } from '../_shared/email.ts';
 import { renderBookingConfirmation } from '../_shared/email-confirmation.ts';
 import { renderPhotographerBrief } from '../_shared/email-photographer.ts';
@@ -215,14 +215,22 @@ serve(async (req) => {
     noPrint: body.noPrint === true,
     noPrintEnabled: (pkg as any).no_print_enabled === true,
   });
+  // «هدية من أتيما» — percentage + threshold read from app_settings (never
+  // from the request). `*` so a database without the promo columns reads as
+  // "no offer" instead of failing the whole select.
+  const { data: promoRow } = await supabase.from('app_settings').select('*').limit(1).maybeSingle();
+  const promoPercent = effectivePromoPercent(promoRow as any);
+  const promoMin     = promoMinPrice(promoRow as any);
+  const promoAmount  = promoForPackage({ price: Number(pkg.price), percent: promoPercent, minPrice: promoMin });
   const pkgGross = grossForPackage({
     price: pkg.price,
     noPrint: body.noPrint === true,
     noPrintEnabled: (pkg as any).no_print_enabled === true,
     noPrintDiscount: (pkg as any).no_print_discount,
+    promoPercent, promoMinPrice: promoMin,
   });
   const grossSubtotal = pkgGross + addonsTotal + cityFee;
-  log('computed grossSubtotal', { pkgPrice: pkg.price, noPrint, pkgGross, addonsTotal, cityFee, grossSubtotal });
+  log('computed grossSubtotal', { pkgPrice: pkg.price, noPrint, promoPercent, promoAmount, pkgGross, addonsTotal, cityFee, grossSubtotal });
 
   // ── Discount redemption ───────────────────────────────────────────────
   let discountCode: string | null = null;
@@ -269,6 +277,11 @@ serve(async (req) => {
     package_id:  pkgId,
     addon_ids:   addOnIds,
     no_print:    noPrint,
+    // Snapshot the offer in force at booking time (even on a tier below the
+    // threshold): if she later upgrades through her manage link into a
+    // qualifying tier, change-booking honours the gift the site advertised.
+    promo_percent: promoPercent > 0 ? promoPercent : null,
+    promo_amount:  promoAmount > 0 ? promoAmount  : null,
     event_date:  eventDate,
     event_time:  eventTime,
     customer_name:    name,
@@ -424,6 +437,7 @@ serve(async (req) => {
         discount:        discountForDocs,
         grossSubtotal,
         noPrint,
+        promo: promoAmount > 0 ? { percent: promoPercent, amount: promoAmount, listPrice: Number(pkg.price) } : null,
       });
 
       // Invoice
@@ -448,6 +462,7 @@ serve(async (req) => {
         discount:       discountForDocs,
         grossSubtotal,
         noPrint,
+        promo: promoAmount > 0 ? { percent: promoPercent, amount: promoAmount, listPrice: Number(pkg.price) } : null,
       });
 
       const rendered = renderBookingConfirmation({
