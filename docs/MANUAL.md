@@ -1274,9 +1274,9 @@ the repo — the same rule as §Catalogue prices.
 
 ### What the bride sees
 
-On `/book`, once she has chosen an eligible tier, a calm two-option block
-appears right after the chosen card (on desktop, after its row): «مع الألبوم المطبوع» or «بدون طباعة», each with its
-price. The order summary then shows the deduction as its own line. Switching
+In the booking form («إتمام الحجز»), just above the consents, an eligible tier
+shows a calm two-option block: «مع الألبوم المطبوع» or «بدون طباعة», each with
+its price. Nothing about it appears in the package list. The order summary then shows the deduction as its own line. Switching
 to another tier clears the choice.
 
 ### What changes downstream (this is the point)
