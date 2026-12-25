@@ -53,7 +53,7 @@ jobs:
             CRON_SECRET=$(printf 'atema-cron:%s' "$SUPABASE_ACCESS_TOKEN" | sha256sum | cut -d' ' -f1)
           fi
           echo "::add-mask::$CRON_SECRET"
-          supabase secrets set "CRON_SECRET=$CRON_SECRET" --project-ref "$SUPABASE_PROJECT_REF" >/dev/null
+          supabase secrets set "CRON_SECRET=$CRON_SECRET" --project-ref "$SUPABASE_PROJECT_REF" --yes >/dev/null
 
           url="https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/workflow-reminders"
           if [ "$DRY_RUN" = "true" ]; then url="$url?dry=1"; fi
