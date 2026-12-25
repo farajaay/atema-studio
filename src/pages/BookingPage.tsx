@@ -2,7 +2,7 @@
 // Design: V4/V5 prototype — Cormorant Garamond · Amiri · Tajawal
 // Photos: drop your images into /public/photos/ (engagement.jpg, classic.jpg, royal.jpg, signature.jpg, couture.jpg, hero.jpg)
 
-import { useState, useEffect, useRef } from 'react';
+import { Fragment, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useBreakpoint } from '../hooks/useBreakpoint';
 import { usePackagesData, getLocalizedFeatures } from '../hooks/usePackagesData';
@@ -1532,6 +1532,90 @@ export default function BookingPage() {
 
   // ── Packages tab totals ────────────────────────────────────────────────────
   const pkg      = activePackages.find(p => p.id === selectedPkg);
+
+  // ── «بدون طباعة» — offered only by the tiers that carry it ──
+  // One panel for the chosen tier, not one per card: asking six times at once
+  // is noise, not choice. It opens right after the chosen card (mobile) or
+  // that card's row (two-column desktop), so adding or re-ordering packages
+  // can never wedge another tier between the choice and its package.
+  const selectedIdx = activePackages.findIndex(p => p.id === selectedPkg);
+  const albumChoiceAfter = selectedIdx < 0 ? -1
+    : isMobile ? selectedIdx
+    : Math.min(selectedIdx | 1, activePackages.length - 1);
+  const albumChoice = pkg?.no_print_enabled && (pkg.no_print_discount ?? 0) > 0 ? (
+      <div className="fade-up" style={{
+        gridColumn:'1/-1', padding: isMobile ? '18px' : '20px 24px',
+        borderRadius:'14px', background:'var(--a-surface)',
+        border:`1px solid ${noPrint ? T.sand : 'var(--a-border)'}`,
+        boxShadow: noPrint ? '0 6px 24px rgba(168,139,95,0.14)' : 'none',
+        transition:'all 0.3s',
+      }}>
+        <div style={{ fontFamily:"'Amiri',serif", fontSize:'1rem',
+          color: T.coffee, marginBottom:'6px' }}>
+          {tx(lang,'الألبوم المطبوع','The printed album')}
+          <span style={{ color: T.gold }}> · {tx(lang, pkg.name_ar, pkg.name_en)}</span>
+        </div>
+        <p style={{ fontFamily: lang==='ar'?'Tajawal':'Inter',
+          fontSize:'0.8rem', color: T.taupe, lineHeight:1.85, margin:'0 0 14px' }}>
+          {tx(lang,
+            'صوركِ تصلكِ كاملةً عبر رابط المعرض الخاص في الحالتين. الألبوم المطبوع تفصيلٌ إضافي — إن اخترتِ الاستغناء عنه، يُخصم مقابله من قيمة الباقة.',
+            'Your photographs arrive in full through your private gallery either way. The printed album is an added ritual — decline it and its cost comes off the package.')}
+        </p>
+        <div style={{ display:'flex', gap:'10px', flexWrap:'wrap' }}>
+          {([false, true] as const).map(opt => {
+            const on = noPrint === opt;
+            return (
+              <button key={String(opt)} type="button" onClick={() => setNoPrint(opt)}
+                style={{
+                  flex:'1 1 200px', textAlign:'start', cursor:'pointer',
+                  padding:'12px 14px', borderRadius:'10px',
+                  border:`1.5px solid ${on ? T.sand : 'var(--a-border)'}`,
+                  background: on ? 'rgba(168,139,95,0.10)' : 'transparent',
+                  fontFamily: lang==='ar'?'Tajawal':'Inter',
+                  transition:'all 0.2s',
+                }}>
+                <div style={{ fontSize:'0.84rem', fontWeight:600,
+                  color: on ? T.gold : T.mocha, marginBottom:'3px' }}>
+                  {opt
+                    ? tx(lang,'بدون طباعة','Without printing')
+                    : tx(lang,'مع الألبوم المطبوع','With the printed album')}
+                </div>
+                <div style={{ fontSize:'0.75rem', color: T.taupe }}>
+                  {opt
+                    ? `− ${(pkg.no_print_discount ?? 0).toLocaleString()} ${tx(lang,'ر.س','SAR')} · ${(pkg.price - (pkg.no_print_discount ?? 0)).toLocaleString()} ${tx(lang,'ر.س','SAR')}`
+                    : `${pkg.price.toLocaleString()} ${tx(lang,'ر.س','SAR')}`}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        {noPrint && (
+          <p style={{ fontFamily: lang==='ar'?'Tajawal':'Inter', fontSize:'0.72rem',
+            color: T.taupe, lineHeight:1.7, margin:'12px 0 0' }}>
+            {tx(lang,
+              'يُذكر هذا الاختيار صراحةً في العقد والفاتورة، ولن يُرسَل رابط اختيار صور الألبوم. يمكنكِ طلب الطباعة لاحقاً كخدمة مستقلة.',
+              'This choice is stated in your contract and invoice, and no album-selection link is sent. Printing can be arranged later as a separate service.')}
+          </p>
+        )}
+      </div>
+  ) : null;
+
+  // The panel moves with the selection, so a card below it would jump under
+  // the bride's finger. Pin the tapped card to where it was on screen.
+  const pinnedCard = useRef<{ id: number; top: number } | null>(null);
+  const selectPackage = (id: number) => {
+    const el = document.getElementById(`pkg-card-${id}`);
+    pinnedCard.current = el ? { id, top: el.getBoundingClientRect().top } : null;
+    setSelectedPkg(id);
+  };
+  useLayoutEffect(() => {
+    const pin = pinnedCard.current;
+    pinnedCard.current = null;
+    const el = pin && document.getElementById(`pkg-card-${pin.id}`);
+    if (!pin || !el) return;
+    const shift = el.getBoundingClientRect().top - pin.top;
+    if (shift) window.scrollBy({ top: shift, behavior: 'instant' });
+  }, [selectedPkg]);
   const addTotal = addons.reduce((s, a) => {
     if (isHourAddon(a)) return s + a.price * (hourQtys[a.id] ?? 0);
     return activeAddons.has(a.id) ? s + a.price : s;
@@ -1851,76 +1935,22 @@ export default function BookingPage() {
                     {lang==='ar' ? 'جارٍ التحميل...' : 'Loading packages...'}
                   </div>
                 ) : activePackages.map((p, i) => (
-                  <div key={p.id} className="fade-up"
+                  <Fragment key={p.id}>
+                  <div id={`pkg-card-${p.id}`} className="fade-up"
                     style={{ animationDelay: `${i * 0.06}s` }}>
                     <PkgCard pkg={p} lang={lang} promo={promo}
                       selected={selectedPkg === p.id}
-                      onSelect={() => setSelectedPkg(p.id)}
+                      onSelect={() => selectPackage(p.id)}
                       onDetails={() => setDetailPkg(p)} />
                   </div>
+                  {i === albumChoiceAfter && albumChoice}
+                  </Fragment>
                 ))}
               </div>
               )}
 
-              {/* ── «بدون طباعة» — offered only by the tiers that carry it ──
-                  Placed under the grid rather than inside every card: the
-                  question only matters once she has chosen a tier, and asking
-                  it six times at once is noise, not choice. */}
-              {pkg?.no_print_enabled && (pkg.no_print_discount ?? 0) > 0 && (
-                <div className="fade-up" style={{
-                  marginTop:'22px', padding: isMobile ? '18px' : '20px 24px',
-                  borderRadius:'14px', background:'var(--a-surface)',
-                  border:`1px solid ${noPrint ? T.sand : 'var(--a-border)'}`,
-                  boxShadow: noPrint ? '0 6px 24px rgba(168,139,95,0.14)' : 'none',
-                  transition:'all 0.3s',
-                }}>
-                  <div style={{ fontFamily:"'Amiri',serif", fontSize:'1rem',
-                    color: T.coffee, marginBottom:'6px' }}>
-                    {tx(lang,'الألبوم المطبوع','The printed album')}
-                  </div>
-                  <p style={{ fontFamily: lang==='ar'?'Tajawal':'Inter',
-                    fontSize:'0.8rem', color: T.taupe, lineHeight:1.85, margin:'0 0 14px' }}>
-                    {tx(lang,
-                      'صوركِ تصلكِ كاملةً عبر رابط المعرض الخاص في الحالتين. الألبوم المطبوع تفصيلٌ إضافي — إن اخترتِ الاستغناء عنه، يُخصم مقابله من قيمة الباقة.',
-                      'Your photographs arrive in full through your private gallery either way. The printed album is an added ritual — decline it and its cost comes off the package.')}
-                  </p>
-                  <div style={{ display:'flex', gap:'10px', flexWrap:'wrap' }}>
-                    {([false, true] as const).map(opt => {
-                      const on = noPrint === opt;
-                      return (
-                        <button key={String(opt)} type="button" onClick={() => setNoPrint(opt)}
-                          style={{
-                            flex:'1 1 200px', textAlign:'start', cursor:'pointer',
-                            padding:'12px 14px', borderRadius:'10px',
-                            border:`1.5px solid ${on ? T.sand : 'var(--a-border)'}`,
-                            background: on ? 'rgba(168,139,95,0.10)' : 'transparent',
-                            fontFamily: lang==='ar'?'Tajawal':'Inter',
-                            transition:'all 0.2s',
-                          }}>
-                          <div style={{ fontSize:'0.84rem', fontWeight:600,
-                            color: on ? T.gold : T.mocha, marginBottom:'3px' }}>
-                            {opt
-                              ? tx(lang,'بدون طباعة','Without printing')
-                              : tx(lang,'مع الألبوم المطبوع','With the printed album')}
-                          </div>
-                          <div style={{ fontSize:'0.75rem', color: T.taupe }}>
-                            {opt
-                              ? `− ${(pkg.no_print_discount ?? 0).toLocaleString()} ${tx(lang,'ر.س','SAR')} · ${(pkg.price - (pkg.no_print_discount ?? 0)).toLocaleString()} ${tx(lang,'ر.س','SAR')}`
-                              : `${pkg.price.toLocaleString()} ${tx(lang,'ر.س','SAR')}`}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {noPrint && (
-                    <p style={{ fontFamily: lang==='ar'?'Tajawal':'Inter', fontSize:'0.72rem',
-                      color: T.taupe, lineHeight:1.7, margin:'12px 0 0' }}>
-                      {tx(lang,
-                        'يُذكر هذا الاختيار صراحةً في العقد والفاتورة، ولن يُرسَل رابط اختيار صور الألبوم. يمكنكِ طلب الطباعة لاحقاً كخدمة مستقلة.',
-                        'This choice is stated in your contract and invoice, and no album-selection link is sent. Printing can be arranged later as a separate service.')}
-                    </p>
-                  )}
-                </div>
+              {viewMode === 'compare' && albumChoice && (
+                <div style={{ marginTop:'22px' }}>{albumChoice}</div>
               )}
             </div>
 
@@ -2208,7 +2238,7 @@ export default function BookingPage() {
       {detailPkg && (
         <PkgDetailsModal lang={lang} pkg={detailPkg} promo={promo}
           selected={selectedPkg === detailPkg.id}
-          onSelect={() => setSelectedPkg(detailPkg.id)}
+          onSelect={() => selectPackage(detailPkg.id)}
           onClose={() => setDetailPkg(null)} />
       )}
 

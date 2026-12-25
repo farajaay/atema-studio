@@ -1247,7 +1247,7 @@ the repo — the same rule as §Catalogue prices.
 ### What the bride sees
 
 On `/book`, once she has chosen an eligible tier, a calm two-option block
-appears under the grid: «مع الألبوم المطبوع» or «بدون طباعة», each with its
+appears right after the chosen card (on desktop, after its row): «مع الألبوم المطبوع» or «بدون طباعة», each with its
 price. The order summary then shows the deduction as its own line. Switching
 to another tier clears the choice.
 
