@@ -7,6 +7,8 @@
 //   • non-interactive (pointerEvents: none) so it can never swallow a tap;
 //   • z-index 90 — under the fixed header (100) and every modal (1000+), so it
 //     never covers a dialog or the booking sheet;
+//   • lifts clear of a fixed action bar (--trial-* vars in index.html) so it
+//     never sits on a booking or confirm button;
 //   • bottom-LEFT in physical coordinates (not logical), so it stays put when
 //     the page flips between RTL and LTR.
 // Hidden on /admin/* — the owner does not need reminding. See App.tsx.
@@ -46,7 +48,7 @@ export default function TrialBadge() {
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
       style={{
-        position: 'fixed', bottom: 14, left: 14, zIndex: 90,
+        position: 'fixed', bottom: 'var(--trial-bottom, 14px)', left: 'var(--trial-left, 14px)', zIndex: 90,
         pointerEvents: 'none',
         display: 'flex', alignItems: 'center', gap: 7,
         padding: '5px 12px', borderRadius: 999,

@@ -190,7 +190,7 @@ export default function AlbumSelectionPage() {
 
       {/* Confirm bar */}
       {picked && (
-        <div style={confirmBar}>
+        <div id="album-confirm-bar" style={confirmBar}>
           <div style={{ maxWidth: 720, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <input value={note} onChange={e => setNote(e.target.value.slice(0, 500))} maxLength={500}
               placeholder={tx(lang, 'ملاحظة للأتيليه (اختياري)…', 'A note for the atelier (optional)…')}

@@ -253,6 +253,10 @@
         transition: transform 0.4s cubic-bezier(0.25,0.46,0.45,0.94);
       }
       #sticky-bar.show { transform: translateY(0); }
+      /* «نسخة تجريبية» steps aside for a fixed action bar: beside the WhatsApp
+         button on the booking page, above the confirm bar on the album page. */
+      body:has(#sticky-bar.show) { --trial-bottom: 93px; --trial-left: 86px; }
+      body:has(#album-confirm-bar) { --trial-bottom: 172px; }
 
       /* ── Modal ── */
       .atema-modal {
