@@ -83,7 +83,7 @@ export function generateInvoiceNumber(): string {
   const d = new Date();
   const yy = String(d.getFullYear()).slice(2);
   const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const bytes = new Uint8Array(5);
+  const bytes = new Uint8Array(8);  // 8 × 5 bits = 40 bits
   crypto.getRandomValues(bytes);
   let tail = '';
   for (let i = 0; i < bytes.length; i++) tail += INV_CROCKFORD[bytes[i] & 31];

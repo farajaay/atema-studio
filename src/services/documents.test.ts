@@ -88,9 +88,9 @@ describe('generateZatcaQR', () => {
 });
 
 describe('generateInvoiceNumber', () => {
-  it('matches the INV-YYMM-XXXXX Crockford format', () => {
+  it('matches the INV-YYMM-XXXXXXXX Crockford format', () => {
     const n = generateInvoiceNumber();
-    expect(n).toMatch(/^INV-\d{4}-[0-9A-Z]{5}$/);
+    expect(n).toMatch(/^INV-\d{4}-[0-9A-Z]{8}$/);
     // Crockford excludes I, L, O, U
     expect(n.slice(8)).not.toMatch(/[ILOU]/);
   });
