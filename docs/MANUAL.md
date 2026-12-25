@@ -950,6 +950,22 @@ are the audit trail.
 Requires `database/migrations-2026-06-documents.sql` (also tightens the
 tables to admin-only reads — they hold customer names and phones).
 
+### Emailing the documents to the bride (December 2026)
+
+Under the versions, **«إرسال المستندات للعروس»** emails her one message with
+three attachments: العقد، الشروط والأحكام، الفاتورة. The order is yours:
+
+1. Set the booking to **مؤكد** and save it.
+2. Reopen it, issue the documents, and read them with **عرض**.
+3. Press the button, check the address shown, then **تأكيد الإرسال**.
+
+Nothing goes out by itself: issuing or confirming alone never emails her. The
+button stays closed until the booking is confirmed, has an email address and
+has both documents, and it refuses to send if a newer version was issued since
+you opened the booking. The card shows the date of the last send. The terms
+file is the `/policy` copy (`_shared/legal.ts`), without the VAT line when the
+booking carried no VAT. Edge Function: `send-documents` (admin session only).
+
 ### Refund deposit (exceptional path)
 
 The booking modal shows an **استرداد العربون** danger zone on paid /
@@ -1086,6 +1102,14 @@ falling back to atema@) listing:
   "هل بدأت هذه المرحلة؟", and
 - steps that **blew past their contract deadline** without being done —
   "متأخرة — أكّدي حالتها".
+
+The same run also emails **the bride** one reminder of her final payment,
+**3 days before it falls due** (due = event − 1 day, so 4 days before the
+event), with the balance, the official IBAN and her manage link. It goes only
+to bookings marked «عربون مدفوع» with an email address, and is skipped when
+the booking is «مدفوع بالكامل», the «تحصيل الدفعة الثانية» step is closed, or
+she is on an installment plan (§13m has its own reminder). Policy:
+`_shared/final-payment.ts`; `email_messages` is the send-once guard.
 
 Each (booking, step, stage) alert fires **once** — confirm it from the
 tab and the nagging stops. Setup (one-time, owner-side):

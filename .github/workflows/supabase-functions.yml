@@ -72,7 +72,7 @@ jobs:
           # Functions that authenticate the caller THEMSELVES (admin session
           # via auth.getUser) — the gateway's legacy JWT check rejects user
           # session tokens signed with the project's newer signing keys.
-          NO_VERIFY_JWT=" photographer-briefs "
+          NO_VERIFY_JWT=" photographer-briefs send-documents "
 
           failed=()
           for fn in "${FUNCTIONS[@]}"; do

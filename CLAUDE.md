@@ -379,6 +379,15 @@ src/
   invoice); `documents.ts` rebuilds it from `promo_amount`. See
   `docs/MANUAL.md` §13q.
 
+### 4.14 Bride emails from the admin side
+- `send-documents` (admin JWT, `--no-verify-jwt` list in
+  `supabase-functions.yml`) emails contract + terms + invoice. Owner-triggered
+  only; recipient and documents are read from the DB, never the request.
+- Final-payment reminder: policy in `_shared/final-payment.ts`, sent by the
+  daily `workflow-reminders` cron, deduped through `email_messages`.
+- T&C/PDPL copy lives in `_shared/legal.ts`; `src/content/legal.ts` only
+  re-exports it. See `docs/MANUAL.md` §13i + §13k.
+
 ## 5. The booking flow (one-breath summary)
 
 ```

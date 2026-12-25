@@ -1,4 +1,4 @@
-// ATEMA STUDIO — bride installment reminder email (خطة التقسيط).
+// ATEMA STUDIO — bride payment reminder emails (خطة التقسيط + الدفعة الأخيرة).
 //
 // Sent by the workflow-reminders cron a few days before each installment's
 // due date (BRIDE_LEAD_DAYS in _shared/installments.ts). Email is the
@@ -37,39 +37,61 @@ export interface RenderedEmail {
   text:    string;
 }
 
-export interface InstallmentReminderData {
+export interface PaymentReminderData {
   bookingRef:    string;
   customerName?: string;
-  seq:           number;
-  count:         number;   // total installments in the plan
   amount:        number;   // SAR
   dueDate:       string;   // yyyy-mm-dd
   manageUrl?:    string | null;
   siteOrigin?:   string;   // for the /policy verification pointer
 }
 
+export interface InstallmentReminderData extends PaymentReminderData {
+  seq:   number;
+  count: number;   // total installments in the plan
+}
+
 export function renderInstallmentReminderEmail(d: InstallmentReminderData): RenderedEmail {
+  return renderPaymentReminder(d, {
+    subject: `Payment reminder ${d.seq}/${d.count} - ATEMA STUDIO`,
+    whatAr:  `${installmentLabelAr(d.seq, d.count)} من خطة دفعات حجزك`,
+    whatEn:  `${installmentLabelEn(d.seq, d.count)} of your booking`,
+    linkAr:  'عرض خطة الدفعات',
+  });
+}
+
+/** The balance of a booking with no installment plan, due the day before the
+ *  event (policy: _shared/final-payment.ts). */
+export function renderFinalPaymentEmail(d: PaymentReminderData): RenderedEmail {
+  return renderPaymentReminder(d, {
+    subject: 'Final payment reminder - ATEMA STUDIO',
+    whatAr:  'الدفعة الأخيرة من حجزك',
+    whatEn:  'The final payment of your booking',
+    linkAr:  'عرض تفاصيل الحجز',
+  });
+}
+
+function renderPaymentReminder(
+  d: PaymentReminderData,
+  copy: { subject: string; whatAr: string; whatEn: string; linkAr: string },
+): RenderedEmail {
   const S      = STATIONERY;
   const ref    = esc(d.bookingRef);
   const name   = esc(d.customerName || '');
   const amount = Number(d.amount).toLocaleString('ar-SA');
-  const labelAr = installmentLabelAr(d.seq, d.count);
-  const labelEn = installmentLabelEn(d.seq, d.count);
   const policyUrl = `${d.siteOrigin ?? 'https://atemastudio.xyz'}/#/policy`;
-
-  const subject = `Payment reminder ${d.seq}/${d.count} - ATEMA STUDIO`;
 
   const text = [
     name ? `${d.customerName}،` : '',
-    `تذكير لطيف: ${labelAr} من خطة دفعات حجزك (${d.bookingRef}) تستحق في ${d.dueDate}.`,
+    `تذكير لطيف: ${copy.whatAr} (${d.bookingRef}) تستحق في ${d.dueDate}.`,
     `المبلغ: ${amount} ر.س`,
     `التحويل إلى: ${BANK_NAME_AR} — ${BANK_HOLDER_AR}`,
     `IBAN: ${BANK_IBAN}`,
     'بعد التحويل أرسلي الإيصال عبر واتساب ليُؤكَّد الاستلام.',
-    d.manageUrl ? `تفاصيل خطتك: ${d.manageUrl}` : '',
+    d.manageUrl ? `${copy.linkAr}: ${d.manageUrl}` : '',
     `للتحقق من حساباتنا الرسمية: ${policyUrl}`,
     '',
-    `Gentle reminder: ${labelEn} of your booking ${d.bookingRef} is due on ${d.dueDate}.`,
+    `Gentle reminder: ${copy.whatEn} ${d.bookingRef} is due on ${d.dueDate}.`,
     `Amount: ${Number(d.amount).toLocaleString('en-US')} SAR. IBAN: ${BANK_IBAN}`,
   ].filter(Boolean).join('\n');
 
@@ -87,7 +109,7 @@ export function renderInstallmentReminderEmail(d: InstallmentReminderData): Rend
         <tr><td style="padding:30px 32px 8px;text-align:center;font-family:${S.fontBody};color:${S.ink};">
           ${name ? `<p style="margin:0 0 8px;font-size:15px;color:${S.inkSoft};">${name}،</p>` : ''}
           <p style="margin:0;font-size:14px;line-height:1.9;color:${S.inkSoft};">
-            تذكير لطيف بموعد ${esc(labelAr)} من خطة دفعات حجزك
+            تذكير لطيف بموعد ${esc(copy.whatAr)}
             <span style="color:${S.goldDeep};font-weight:700;">${ref}</span>
           </p>
         </td></tr>
@@ -114,7 +136,7 @@ export function renderInstallmentReminderEmail(d: InstallmentReminderData): Rend
         ${d.manageUrl ? `
         <tr><td style="padding:12px 32px 20px;text-align:center;">
           <a href="${esc(d.manageUrl)}" style="display:inline-block;background:${S.goldDeep};color:${S.card};font-family:${S.fontBody};font-size:13.5px;font-weight:700;text-decoration:none;border-radius:10px;padding:12px 30px;">
-            عرض خطة الدفعات
+            ${esc(copy.linkAr)}
           </a>
         </td></tr>` : `<tr><td style="padding:4px 0 16px;"></td></tr>`}
         <tr><td style="background:${S.paperAlt};border-top:1px solid ${S.borderHair};padding:16px 32px;text-align:center;font-family:${S.fontBody};font-size:11px;color:${S.inkFaint};">
@@ -127,5 +149,5 @@ export function renderInstallmentReminderEmail(d: InstallmentReminderData): Rend
   </table>
 </body></html>`;
 
-  return { subject, html, text };
+  return { subject: copy.subject, html, text };
 }

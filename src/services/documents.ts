@@ -207,10 +207,12 @@ export async function regenerateDocuments(
   const invoiceHTML   = generateInvoiceHTML(
     buildInvoiceData(b, pkg, addons, invoiceNumber, settings));
 
-  await Promise.all([
+  const saved = await Promise.all([
     saveContract(b.id, b.booking_ref, contractHTML),
     saveInvoice(b.id, b.booking_ref, invoiceNumber, invoiceHTML, b.total),
   ]);
+  // Unsaved is not issued: the bride's copy is read back from these tables.
+  if (saved.some(id => !id)) return null;
   return { contractHTML, invoiceHTML, invoiceNumber };
 }
 
@@ -237,4 +239,38 @@ export async function fetchLatestDocuments(bookingId: string): Promise<LatestDoc
     contract: (c.data as LatestDocuments['contract']) ?? null,
     invoice:  (i.data as LatestDocuments['invoice'])  ?? null,
   };
+}
+
+// ── Emailing the documents to the bride ─────────────────────────────────────
+
+const SEND_ERRORS_AR: Record<string, string> = {
+  not_confirmed:     'أكّدي الحجز واحفظيه أولاً',
+  no_email_on_file:  'لا يوجد بريد إلكتروني مسجّل للعميلة',
+  documents_missing: 'أنشئي المستندات أولاً',
+  documents_changed: 'صدرت نسخة أحدث — أعيدي فتح الحجز وراجعيها قبل الإرسال',
+  forbidden:         'انتهت الجلسة — سجّلي الدخول من جديد',
+};
+
+/** Emails the latest contract + invoice (and the terms) to the bride. Returns
+ *  null on success, otherwise a reason to show the owner. */
+export async function sendDocumentsToBride(bookingId: string, invoiceNumber: string): Promise<string | null> {
+  const fallback = 'تعذّر إرسال البريد — حاولي مرة أخرى';
+  if (!supabase) return fallback;
+  const { data, error } = await supabase.functions.invoke('send-documents', { body: { bookingId, invoiceNumber } });
+  if (!error) return (data as { ok?: boolean } | null)?.ok ? null : fallback;
+  const res = (error as { context?: Response }).context;
+  try {
+    const body = await res?.json() as { error?: string } | undefined;
+    return SEND_ERRORS_AR[body?.error ?? ''] ?? fallback;
+  } catch { return fallback; }
+}
+
+/** When the documents were last emailed to the bride, if ever. */
+export async function fetchDocumentsSentAt(bookingId: string): Promise<string | null> {
+  if (!supabase) return null;
+  const { data } = await supabase.from('email_messages')
+    .select('created_at').eq('booking_id', bookingId)
+    .eq('template', 'booking_documents').eq('status', 'sent')
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  return (data as { created_at: string } | null)?.created_at ?? null;
 }

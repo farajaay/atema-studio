@@ -16,7 +16,8 @@ import AppSettingsPanel from '../components/AppSettingsPanel';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { useFailedSends } from '../hooks/useFailedSends';
 import {
-  regenerateDocuments, fetchLatestDocuments, type LatestDocuments,
+  regenerateDocuments, fetchLatestDocuments, sendDocumentsToBride, fetchDocumentsSentAt,
+  type LatestDocuments,
 } from '../services/documents';
 import {
   fetchInstallments, createInstallmentPlan, recordInstallmentPayment,
@@ -37,7 +38,7 @@ import {
   Clock, XCircle, CircleDollarSign, Users, AlertCircle,
   Loader2, X, Phone, Mail, MapPin, StickyNote, Save, TrendingUp, Layers,
   Image as ImageIcon, BookOpen, Sparkles, BarChart3, Tag, Sliders, Clapperboard,
-  FileText, Receipt, Undo2, ListChecks, Printer
+  FileText, Receipt, Undo2, ListChecks, Printer, Send
 } from 'lucide-react';
 
 // ── Status badge ──────────────────────────────────────────────────────────────
@@ -118,15 +119,20 @@ function DocumentsSection({ booking, settings }: { booking: Booking; settings: A
   const [docs, setDocs]       = useState<LatestDocuments | null>(null);
   const [working, setWorking] = useState(false);
   const [outcome, setOutcome] = useState<'idle' | 'done' | 'error'>('idle');
+  const [sentAt, setSentAt]       = useState<string | null>(null);
+  const [sendArmed, setSendArmed] = useState(false);
+  const [sending, setSending]     = useState(false);
+  const [sendErr, setSendErr]     = useState<string | null>(null);
 
   useEffect(() => {
     let on = true;
     fetchLatestDocuments(booking.id).then(d => { if (on) setDocs(d); });
+    fetchDocumentsSentAt(booking.id).then(t => { if (on) setSentAt(t); });
     return () => { on = false; };
   }, [booking.id]);
 
   async function handleRegenerate() {
-    setWorking(true); setOutcome('idle');
+    setWorking(true); setOutcome('idle'); setSendArmed(false); setSendErr(null);
     const res = await regenerateDocuments(booking, settings);
     setWorking(false);
     if (!res) { setOutcome('error'); return; }
@@ -136,6 +142,25 @@ function DocumentsSection({ booking, settings }: { booking: Booking; settings: A
       contract: { content_html: res.contractHTML, created_at: now },
       invoice:  { content_html: res.invoiceHTML, invoice_number: res.invoiceNumber, created_at: now },
     });
+  }
+
+  // Sending needs the SAVED status — an unsaved dropdown change isn't a
+  // confirmed booking yet. The Edge Function re-checks all of this.
+  const invoiceNumber = docs?.invoice?.invoice_number;
+  const sendBlocked =
+    booking.status !== 'confirmed' && booking.status !== 'completed'
+      ? 'يتاح الإرسال بعد تأكيد الحجز وحفظه.'
+    : !booking.customer_email ? 'لا يوجد بريد إلكتروني مسجّل للعميلة.'
+    : !docs?.contract || !invoiceNumber ? 'أنشئي المستندات أولاً ليتاح إرسالها.'
+    : null;
+
+  async function handleSend() {
+    if (!invoiceNumber) return;
+    if (!sendArmed) { setSendArmed(true); setSendErr(null); return; }
+    setSending(true);
+    const err = await sendDocumentsToBride(booking.id, invoiceNumber);
+    setSending(false); setSendArmed(false); setSendErr(err);
+    if (!err) setSentAt(new Date().toISOString());
   }
 
   const docRow = (
@@ -189,6 +214,36 @@ function DocumentsSection({ booking, settings }: { booking: Booking; settings: A
       <div style={{ fontSize: '11px', color: 'var(--a-text-muted)', marginTop: '8px', lineHeight: 1.7 }}>
         استخدميها بعد أي تعديل على الباقة أو الإضافات (من العميلة أو من هنا) — تُبنى نسخة جديدة
         من بيانات الحجز الحالية مع رقم فاتورة جديد، وتبقى النسخ السابقة محفوظة للسجل.
+      </div>
+
+      {/* Email contract + terms + invoice to the bride */}
+      <div style={{ borderTop: '1px dashed var(--a-border)', marginTop: '14px', paddingTop: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <button onClick={handleSend} disabled={!!sendBlocked || sending || working}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px',
+              borderRadius: '8px', border: 'none', background: 'var(--a-gold)', color: '#0B0B0B',
+              fontWeight: 700, fontSize: '12px', fontFamily: 'inherit',
+              opacity: sendBlocked || working ? 0.45 : 1,
+              cursor: sending ? 'wait' : sendBlocked || working ? 'not-allowed' : 'pointer' }}>
+            {sending
+              ? <><Loader2 size={13} style={{ animation: 'spin 1s linear infinite' }} />جاري الإرسال…</>
+              : <><Send size={13} />{sendArmed ? 'تأكيد الإرسال' : sentAt ? 'إعادة الإرسال للعروس' : 'إرسال المستندات للعروس'}</>}
+          </button>
+          {sendArmed && !sending && (
+            <button onClick={() => setSendArmed(false)}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px',
+                color: 'var(--a-text-soft)', fontFamily: 'inherit' }}>إلغاء</button>
+          )}
+          {sendErr && <span style={{ fontSize: '12px', color: '#dc2626', fontWeight: 600 }}>{sendErr}</span>}
+          {!sendErr && !sendArmed && sentAt && (
+            <span style={{ fontSize: '12px', color: '#059669', fontWeight: 600 }}>✓ أُرسلت في {sentAt.slice(0, 10)}</span>
+          )}
+        </div>
+        <div style={{ fontSize: '11px', color: 'var(--a-text-muted)', marginTop: '8px', lineHeight: 1.7 }}>
+          {sendBlocked ?? (sendArmed
+            ? <>سيصل العقد والشروط والفاتورة إلى <b dir="ltr">{booking.customer_email}</b></>
+            : 'يصلها العقد والشروط والفاتورة في رسالة واحدة. راجعي النسخة من «عرض» قبل الإرسال.')}
+        </div>
       </div>
     </div>
   );

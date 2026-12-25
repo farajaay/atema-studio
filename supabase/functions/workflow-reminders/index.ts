@@ -12,6 +12,8 @@
 //   4. emails the owner ONE digest asking her to confirm each: has the step
 //      started, or is it delayed? (Confirmation happens in the admin booking
 //      modal → «سير العمل» tab.)
+//   5. emails the BRIDE one reminder 3 days before her final payment is due
+//      (_shared/final-payment.ts), or before each installment on a plan.
 //
 // Step ladder + all date math live in _shared/workflow.ts (pure,
 // unit-tested, shared with the admin UI). Idempotent — the
@@ -39,7 +41,8 @@ import {
   installmentPrompts, installmentPromptKey, installmentLabelAr,
   BRIDE_LEAD_DAYS, type InstallmentRow,
 } from '../_shared/installments.ts';
-import { renderInstallmentReminderEmail } from '../_shared/email-installment.ts';
+import { finalPaymentReminder, FINAL_PAYMENT_TEMPLATE } from '../_shared/final-payment.ts';
+import { renderInstallmentReminderEmail, renderFinalPaymentEmail } from '../_shared/email-installment.ts';
 
 const CRON_SECRET = Deno.env.get('CRON_SECRET');
 const SITE_ORIGIN = Deno.env.get('SITE_ORIGIN') ?? 'https://atemastudio.xyz';
@@ -52,6 +55,10 @@ type BookingRow = {
   event_date: string;
   status: string;
   payment_status: string;
+  total: number;
+  customer_email?: string | null;
+  manage_token?: string | null;
+  installment_plan?: number | null;
 };
 
 type StepRow = {
@@ -184,6 +191,42 @@ serve(async (req) => {
         daysLate:     p.daysLate,
       });
       pendingNotifications.push({ booking_id: b.id, step_key: p.stepKey, kind: p.kind });
+    }
+  }
+
+  // ── Final payment (الدفعة الأخيرة) — bride reminder ──────────────────────
+  // Three days before the balance falls due (event − 1). The dedupe guard is
+  // the email audit log itself: a 'sent' row inside the current window means
+  // she has been reminded. If the log can't be read, send nothing this run.
+  let finalPaymentReminders = 0;
+  const finalDue = active.flatMap(b => {
+    const step = (stepsByBooking.get(b.id) ?? []).find(r => r.step_key === 'final_payment');
+    const reminder = finalPaymentReminder(b, today, step?.status);
+    return reminder && b.customer_email ? [{ b, reminder, email: b.customer_email }] : [];
+  });
+  if (finalDue.length > 0) {
+    const { data: log, error: logErr } = await supa.from('email_messages')
+      .select('booking_id, created_at')
+      .eq('template', FINAL_PAYMENT_TEMPLATE).eq('status', 'sent')
+      .in('booking_id', finalDue.map(f => f.b.id));
+    if (logErr) console.error('final payment guard lookup failed:', logErr.message);
+    for (const { b, reminder, email } of logErr ? [] : finalDue) {
+      const reminded = ((log ?? []) as { booking_id: string; created_at: string }[]).some(r =>
+        r.booking_id === b.id && r.created_at.slice(0, 10) >= reminder.windowStart);
+      if (reminded) continue;
+      const mail = renderFinalPaymentEmail({
+        bookingRef:   b.booking_ref,
+        customerName: b.customer_name,
+        amount:       reminder.amount,
+        dueDate:      reminder.dueDate,
+        manageUrl:    b.manage_token ? `${SITE_ORIGIN}/#/manage/${b.manage_token}` : null,
+        siteOrigin:   SITE_ORIGIN,
+      });
+      const res = await sendEmail({
+        to: email, subject: mail.subject, html: mail.html, text: mail.text,
+        template: FINAL_PAYMENT_TEMPLATE, bookingId: b.id,
+      });
+      if (res.status === 'sent') finalPaymentReminders++;
     }
   }
 
@@ -329,6 +372,7 @@ serve(async (req) => {
     seeded, retargeted,
     prompts: digest.length,
     bride_installment_reminders: brideReminders,
+    bride_final_payment_reminders: finalPaymentReminders,
     email: emailStatus,
   });
 });
