@@ -6,6 +6,7 @@
 // booking-confirmation email.
 
 import { STATIONERY, STATIONERY_FONTS_IMPORT } from './stationery.ts';
+import { hoursAr } from './hours.ts';
 import { installmentLabelAr } from './installments.ts';
 
 export interface ContractData {
@@ -186,7 +187,7 @@ export function generateContractHTML(d: ContractData): string {
       <tr><td>تاريخ إبرام العقد</td><td>${esc(contractDateFmt)}</td></tr>
       <tr><td>تاريخ المناسبة</td><td>${esc(eventDateFmt)}</td></tr>
       <tr><td>وقت البدء</td><td>${esc(d.eventTime) || '—'}</td></tr>
-      <tr><td>مدة التصوير</td><td>${fmt(d.durationHours)} ساعات</td></tr>
+      <tr><td>مدة التصوير</td><td>${hoursAr(d.durationHours, fmt)}</td></tr>
       <tr><td>الباقة المختارة</td><td>${esc(d.packageNameAr)} (${esc(d.packageNameEn)})</td></tr>
       <tr><td>موقع المناسبة</td><td>${esc(d.location) || '—'}</td></tr>
       ${addonsStr}

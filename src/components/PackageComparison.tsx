@@ -10,6 +10,7 @@
 
 import { Check, Minus, Film, Clock, Image as ImageIcon, BookOpen, Crown } from 'lucide-react';
 import type { Package } from '../hooks/usePackagesData';
+import { hoursAr } from '../../supabase/functions/_shared/hours';
 import { promoForPackage } from '../../supabase/functions/_shared/pricing';
 
 interface Props {
@@ -36,7 +37,7 @@ const ROWS: Row[] = [
     label_en: 'Session length',
     Icon: Clock,
     render: (p, lang) => p.duration_hours > 0
-      ? (lang === 'ar' ? `${p.duration_hours} ساعات` : `${p.duration_hours}h`)
+      ? (lang === 'ar' ? hoursAr(p.duration_hours) : `${p.duration_hours}h`)
       : '—',
   },
   {

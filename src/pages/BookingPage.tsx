@@ -20,6 +20,7 @@ import DatePicker from '../components/DatePicker';
 import DiscountInput from '../components/DiscountInput';
 import { useAppSettings } from '../hooks/useAppSettings';
 import { computeVat } from '../services/settings';
+import { hoursAr } from '../../supabase/functions/_shared/hours';
 import { grossForPackage, promoForPackage, effectivePromoPercent, promoMinPrice } from '../../supabase/functions/_shared/pricing';
 import type { DiscountKind } from '../services/discount';
 import { previewDiscountCode } from '../services/discount';
@@ -287,7 +288,7 @@ function PkgCard({ pkg, lang, selected, onSelect, onDetails, promo = NO_PROMO }:
             color: textOnPhoto, borderRadius:'12px', padding:'3px 10px',
             fontSize:'0.7rem', fontFamily: lang==='ar'?'Tajawal':'Inter',
             border:'1px solid rgba(255,255,255,0.25)' }}>
-            {lang==='ar' ? `${pkg.duration_hours} ساعات` : `${pkg.duration_hours}h`}
+            {lang==='ar' ? hoursAr(pkg.duration_hours) : `${pkg.duration_hours}h`}
           </div>
         )}
       </div>
@@ -427,7 +428,7 @@ function PkgDetailsModal({ pkg, lang, selected, onSelect, onClose, promo = NO_PR
             {pkg.duration_hours > 0 && (
               <div style={{ background: T.cream, borderRadius:'10px', padding:'4px 12px',
                 fontSize:'0.78rem', color: T.taupe, fontFamily:'Tajawal,sans-serif' }}>
-                {lang==='ar' ? `${pkg.duration_hours} ساعات تصوير` : `${pkg.duration_hours}h session`}
+                {lang==='ar' ? `${hoursAr(pkg.duration_hours)} من التصوير` : `${pkg.duration_hours}h session`}
               </div>
             )}
           </div>
@@ -1542,6 +1543,16 @@ export default function BookingPage() {
   const albumChoiceAfter = selectedIdx < 0 ? -1
     : isMobile ? selectedIdx
     : Math.min(selectedIdx | 1, activePackages.length - 1);
+  // Priced through grossForPackage, gift included, so the panel agrees with
+  // the card above it and the total below.
+  const albumPrice = (withoutPrint: boolean) => grossForPackage({
+    price: pkg?.price ?? 0,
+    noPrint: withoutPrint,
+    noPrintEnabled: pkg?.no_print_enabled,
+    noPrintDiscount: pkg?.no_print_discount,
+    promoPercent: promo.pct,
+    promoMinPrice: promo.min,
+  });
   const albumChoice = pkg?.no_print_enabled && (pkg.no_print_discount ?? 0) > 0 ? (
       <div className="fade-up" style={{
         gridColumn:'1/-1', padding: isMobile ? '18px' : '20px 24px',
@@ -1582,8 +1593,8 @@ export default function BookingPage() {
                 </div>
                 <div style={{ fontSize:'0.75rem', color: T.taupe }}>
                   {opt
-                    ? `− ${(pkg.no_print_discount ?? 0).toLocaleString()} ${tx(lang,'ر.س','SAR')} · ${(pkg.price - (pkg.no_print_discount ?? 0)).toLocaleString()} ${tx(lang,'ر.س','SAR')}`
-                    : `${pkg.price.toLocaleString()} ${tx(lang,'ر.س','SAR')}`}
+                    ? `− ${(pkg.no_print_discount ?? 0).toLocaleString()} ${tx(lang,'ر.س','SAR')} · ${albumPrice(true).toLocaleString()} ${tx(lang,'ر.س','SAR')}`
+                    : `${albumPrice(false).toLocaleString()} ${tx(lang,'ر.س','SAR')}`}
                 </div>
               </button>
             );
@@ -2037,7 +2048,7 @@ export default function BookingPage() {
                           {basePkg.duration_hours > 0 && (
                             <div style={{ fontSize:'0.72rem', color: T.taupe,
                               fontFamily:'Tajawal,sans-serif', marginTop:'6px' }}>
-                              {lang==='ar' ? `${basePkg.duration_hours} ساعات تصوير` : `${basePkg.duration_hours}h session`}
+                              {lang==='ar' ? `${hoursAr(basePkg.duration_hours)} من التصوير` : `${basePkg.duration_hours}h session`}
                             </div>
                           )}
                         </div>
