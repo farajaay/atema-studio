@@ -72,7 +72,9 @@ jobs:
           # Functions that authenticate the caller THEMSELVES (admin session
           # via auth.getUser) — the gateway's legacy JWT check rejects user
           # session tokens signed with the project's newer signing keys.
-          NO_VERIFY_JWT=" photographer-briefs send-documents "
+          NO_VERIFY_JWT=" photographer-briefs send-documents workflow-reminders "
+
+          # (workflow-reminders checks CRON_SECRET, which is not a JWT at all.)
 
           failed=()
           for fn in "${FUNCTIONS[@]}"; do

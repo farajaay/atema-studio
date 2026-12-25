@@ -1115,11 +1115,15 @@ Each (booking, step, stage) alert fires **once** — confirm it from the
 tab and the nagging stops. Setup (one-time, owner-side):
 
 1. Run `database/migrations-2026-07-workflow.sql` in the Supabase SQL editor.
-2. Schedule the cron: POST to
-   `https://<project>.supabase.co/functions/v1/workflow-reminders` daily
-   (e.g. `0 5 * * *` = 08:00 KSA) with header
-   `Authorization: Bearer $CRON_SECRET` — same scheduler pattern as
-   `wa-reminders`, and the same `CRON_SECRET` secret guards both.
+2. Nothing to schedule: `.github/workflows/workflow-reminders.yml` runs it
+   daily at 05:17 UTC (08:17 KSA; GitHub can start it some minutes late). It
+   needs only the `SUPABASE_ACCESS_TOKEN` + `SUPABASE_PROJECT_REF` repo secrets
+   the deploys already use, and keeps `CRON_SECRET` in step by itself.
+
+To check it by hand: GitHub → Actions → **Daily reminders** → Run workflow.
+«dry run» is ticked by default: it emails nobody and prints how many emails
+would go out. A failed run shows red there and GitHub emails you. GitHub pauses
+schedules after 60 days with no commits to the repo; re-enable it on that page.
 
 ---
 

@@ -472,9 +472,10 @@ Full detail: [`PROJECT.md` §4](./PROJECT.md) and
     visitor analytics behind the admin «الزيارات» tab; until applied the tab
     shows a setup banner and the tracker's inserts are silently rejected)
   - `database/migrations-2026-07-workflow.sql` (booking_workflow_steps +
-    workflow_notifications — per-booking production ladder; then schedule
-    the `workflow-reminders` cron daily, e.g. `0 5 * * *`, with
-    `Authorization: Bearer $CRON_SECRET` — same pattern as wa-reminders)
+    workflow_notifications — per-booking production ladder; the daily run is
+    scheduled by `.github/workflows/workflow-reminders.yml`. `wa-reminders`
+    has no schedule yet and will need the same `--no-verify-jwt` + fail-closed
+    treatment: the gateway rejects a non-JWT `CRON_SECRET`)
   - `database/migrations-2026-08-installments.sql` (booking_installments +
     installment_notifications + `bookings.installment_plan` +
     get_installments_by_token RPC — admin-assigned 3/4/5 split-payment

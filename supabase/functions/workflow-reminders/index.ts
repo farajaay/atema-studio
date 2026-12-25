@@ -19,13 +19,12 @@
 // unit-tested, shared with the admin UI). Idempotent — the
 // workflow_notifications table guards each (booking, step, kind) email.
 //
-// Trigger:
-//   curl -X POST -H "Authorization: Bearer $CRON_SECRET" \
-//     https://<project>.supabase.co/functions/v1/workflow-reminders
+// Trigger: .github/workflows/workflow-reminders.yml, daily. It sends
+// `Authorization: Bearer $CRON_SECRET`, which is not a JWT, so this function
+// is deployed with --no-verify-jwt and does its own check, failing closed.
 //
-// Schedule via cron-job.org / EasyCron / supabase-cron at e.g. `0 5 * * *`
-// (05:00 UTC = 08:00 KSA). Set CRON_SECRET as both a Supabase secret AND
-// the Authorization bearer on the scheduler — same pattern as wa-reminders.
+// `?dry=1` sends no email and reports what would have gone out
+// (`dry_run: { template: count }`).
 // Email goes to OWNER_EMAIL (falls back to the Zoho sender mailbox).
 
 // deno-lint-ignore-file no-explicit-any
@@ -74,10 +73,21 @@ type StepRow = {
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
-  if (CRON_SECRET) {
-    const auth = req.headers.get('authorization') ?? '';
-    if (auth !== `Bearer ${CRON_SECRET}`) return jsonResponse({ error: 'forbidden' }, 401);
+  // Fail closed: without a configured secret this public URL would let anyone
+  // trigger customer emails.
+  if (!CRON_SECRET || req.headers.get('authorization') !== `Bearer ${CRON_SECRET}`) {
+    return jsonResponse({ error: 'forbidden' }, 401);
   }
+
+  // A dry run answers 'skipped', so no guard row is ever recorded for it.
+  const dry = new URL(req.url).searchParams.get('dry') === '1';
+  const wouldSend: Record<string, number> = {};
+  const send: typeof sendEmail = dry
+    ? (m) => {
+        wouldSend[m.template] = (wouldSend[m.template] ?? 0) + 1;
+        return Promise.resolve({ status: 'skipped' });
+      }
+    : sendEmail;
 
   const supa  = db();
   const today = todayUtc();
@@ -98,7 +108,8 @@ serve(async (req) => {
 
   if (error) return jsonResponse({ error: error.message }, 500);
   const active = (bookings ?? []) as BookingRow[];
-  if (active.length === 0) return jsonResponse({ ok: true, scanned: 0, prompts: 0 });
+  // No early return when empty: installments fall due months before the event,
+  // outside this window, and are scanned below.
 
   const ids = active.map(b => b.id);
 
@@ -222,7 +233,7 @@ serve(async (req) => {
         manageUrl:    b.manage_token ? `${SITE_ORIGIN}/#/manage/${b.manage_token}` : null,
         siteOrigin:   SITE_ORIGIN,
       });
-      const res = await sendEmail({
+      const res = await send({
         to: email, subject: mail.subject, html: mail.html, text: mail.text,
         template: FINAL_PAYMENT_TEMPLATE, bookingId: b.id,
       });
@@ -296,7 +307,7 @@ serve(async (req) => {
             siteOrigin: SITE_ORIGIN,
           });
           try {
-            const res = await sendEmail({
+            const res = await send({
               to:       b.customer_email,
               subject:  rendered.subject,
               html:     rendered.html,
@@ -344,7 +355,7 @@ serve(async (req) => {
       items: digest,
       adminUrl: `${SITE_ORIGIN}/#/admin/dashboard`,
     });
-    const res = await sendEmail({
+    const res = await send({
       to:       OWNER_EMAIL,
       subject:  rendered.subject,
       html:     rendered.html,
@@ -374,5 +385,6 @@ serve(async (req) => {
     bride_installment_reminders: brideReminders,
     bride_final_payment_reminders: finalPaymentReminders,
     email: emailStatus,
+    ...(dry ? { dry_run: wouldSend } : {}),
   });
 });
