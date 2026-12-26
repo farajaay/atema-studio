@@ -17,12 +17,13 @@
 //   ZOHO_SMTP_FROM       (default: same as USER)
 
 // deno-lint-ignore-file no-explicit-any
-// NB: the SMTP library (denomailer) is imported LAZILY inside sendEmail, not
+// NB: the SMTP library (nodemailer) is imported LAZILY inside sendEmail, not
 // at module top level. A top-level remote import that fails to load would
 // boot-fail the ENTIRE calling Edge Function (e.g. create-booking →
 // "Failed to send a request to the Edge Function"), even though email is
 // fire-and-forget. Keeping it dynamic means a flaky mailer dependency
 // degrades to a logged 'failed' send instead of taking down booking.
+import { Buffer } from 'node:buffer';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 export interface EmailAttachment {
@@ -53,20 +54,6 @@ const USER = Deno.env.get('ZOHO_SMTP_USER') ?? '';
 const PASS = Deno.env.get('ZOHO_SMTP_PASSWORD') ?? '';
 const FROM_NAME = Deno.env.get('ZOHO_SMTP_FROM_NAME') ?? 'ATEMA STUDIO';
 const FROM      = Deno.env.get('ZOHO_SMTP_FROM')      ?? USER;
-
-// Build a strict RFC 5322 mailbox-address for the From: header. Display
-// names with spaces or non-ASCII characters MUST be in a quoted-string
-// (or RFC 2047 encoded). Without quoting, denomailer 1.6.0 sometimes
-// emits a malformed message body and Gmail rejects with:
-//   5.7.1 'From' header is missing. ... not RFC 5322 compliant.
-// If FROM_NAME is empty, return just the bare address.
-function formatFromHeader(displayName: string, address: string): string {
-  const name = (displayName ?? '').trim();
-  if (!name) return address;
-  // Escape any embedded double-quotes or backslashes per RFC 5322.
-  const escaped = name.replace(/([\\"])/g, '\\$1');
-  return `"${escaped}" <${address}>`;
-}
 
 // Cheap structural check — we never want to ship a confirmation to a typo'd
 // address and we never want to log PII in error messages. Mirrors validation.ts.
@@ -116,37 +103,37 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
     return r;
   }
 
-  let client: { send: (m: Record<string, unknown>) => Promise<unknown>; close: () => Promise<void> } | null = null;
+  let transport: { sendMail: (m: Record<string, unknown>) => Promise<unknown>; close: () => void } | null = null;
   try {
-    // Lazy remote import — a load failure here is caught below and logged as
-    // a 'failed' send, never a function-wide boot error (see the import note).
-    const { SMTPClient } = await import('https://deno.land/x/denomailer@1.6.0/mod.ts');
-    client = new SMTPClient({
-      connection: {
-        hostname: HOST,
-        port:     PORT,
-        tls:      true,          // 465 = implicit TLS; denomailer handles handshake
-        auth:     { username: USER, password: PASS },
-      },
+    // Lazy import — a load failure here is caught below and logged as a
+    // 'failed' send, never a function-wide boot error (see the import note).
+    //
+    // nodemailer, not denomailer: when the mail server dropped the connection
+    // mid-session, denomailer 1.6.0 span forever and the platform killed the
+    // whole function (HTTP 546) with nothing in the audit log. The timeouts
+    // below turn a dead or silent server into an ordinary 'failed' send.
+    const { default: nodemailer } = await import('npm:nodemailer@6.9.16');
+    transport = nodemailer.createTransport({
+      host: HOST,
+      port: PORT,
+      secure: true,              // 465 = implicit TLS
+      auth: { user: USER, pass: PASS },
+      connectionTimeout: 10_000,
+      greetingTimeout:   10_000,
+      socketTimeout:     20_000,
     });
-    // denomailer 1.6.0 needs an explicit `encoding` per attachment. Our
-    // contract/invoice bytes are a Uint8Array, which requires encoding:'binary'
-    // — WITHOUT it denomailer drops the content and the attached .html files
-    // arrive EMPTY. (binary → it base64-encodes the bytes into the MIME part.)
-    const attachments = (args.attachments ?? []).map(a => ({
-      filename:    a.filename,
-      contentType: a.contentType,
-      encoding:    'binary' as const,
-      content:     a.content,
-    }));
-    await client.send({
-      from:    formatFromHeader(FROM_NAME, FROM),
+    await transport!.sendMail({
+      from:    { name: FROM_NAME, address: FROM },
       to:      args.to,
       replyTo: args.replyTo ?? FROM,
       subject: args.subject,
-      content: args.text,
+      text:    args.text,
       html:    args.html,
-      ...(attachments.length > 0 ? { attachments } : {}),
+      attachments: (args.attachments ?? []).map(a => ({
+        filename:    a.filename,
+        contentType: a.contentType,
+        content:     Buffer.from(a.content),
+      })),
     });
     await logToAudit(args, 'sent');
     return { status: 'sent' };
@@ -156,6 +143,6 @@ export async function sendEmail(args: SendArgs): Promise<SendResult> {
     await logToAudit(args, 'failed', msg);
     return { status: 'failed', error: msg };
   } finally {
-    try { await client?.close(); } catch { /* noop */ }
+    try { transport?.close(); } catch { /* noop */ }
   }
 }

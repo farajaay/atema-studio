@@ -473,7 +473,8 @@ Full detail: [`PROJECT.md` §4](./PROJECT.md) and
     shows a setup banner and the tracker's inserts are silently rejected)
   - `database/migrations-2026-07-workflow.sql` (booking_workflow_steps +
     workflow_notifications — per-booking production ladder; the daily run is
-    scheduled by `.github/workflows/workflow-reminders.yml`. `wa-reminders`
+    scheduled by `migrations-2026-12-reminders-cron.sql`, with
+    `.github/workflows/workflow-reminders.yml` as the backup. `wa-reminders`
     has no schedule yet and will need the same `--no-verify-jwt` + fail-closed
     treatment: the gateway rejects a non-JWT `CRON_SECRET`)
   - `database/migrations-2026-08-installments.sql` (booking_installments +
@@ -514,6 +515,9 @@ Full detail: [`PROJECT.md` §4](./PROJECT.md) and
     `app_settings.promo_enabled/percent/min_price` (default on · 15% · 5,500),
     `bookings.promo_percent/promo_amount` snapshot, anon-insert guard trigger.
     Until applied the offer does not exist — no sash, no price change.)
+  - `database/migrations-2026-12-reminders-cron.sql` (pg_cron job + Vault token
+    + `verify_reminders_token` — runs `workflow-reminders` daily at 08:17 KSA;
+    deploy the function first)
   - `database/seed-packages-2026-05.sql` (6 packages + 11 add-ons — required
     if `packages` table is empty; the booking flow falls back to the DEMO
     catalogue without it, but the Edge Function still needs real rows to

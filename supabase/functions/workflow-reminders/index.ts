@@ -73,11 +73,16 @@ type StepRow = {
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
-  // Fail closed: without a configured secret this public URL would let anyone
-  // trigger customer emails.
-  if (!CRON_SECRET || req.headers.get('authorization') !== `Bearer ${CRON_SECRET}`) {
-    return jsonResponse({ error: 'forbidden' }, 401);
+  // Fail closed: without a valid token this public URL would let anyone
+  // trigger customer emails. Two callers: the GitHub workflow (CRON_SECRET)
+  // and the database's own cron job (a token it keeps in Vault).
+  const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  let allowed = !!CRON_SECRET && token === CRON_SECRET;
+  if (!allowed && token) {
+    const { data } = await db().rpc('verify_reminders_token', { p_token: token });
+    allowed = data === true;
   }
+  if (!allowed) return jsonResponse({ error: 'forbidden' }, 401);
 
   // A dry run answers 'skipped', so no guard row is ever recorded for it.
   const dry = new URL(req.url).searchParams.get('dry') === '1';
@@ -346,6 +351,7 @@ serve(async (req) => {
   // ── One digest email per run; record the guard rows only on real send so
   // a flaky SMTP session retries tomorrow instead of going silent. ─────────
   let emailStatus = 'skipped_empty';
+  let emailError: string | undefined;
   if (digest.length > 0) {
     // Overdue first, then most-late first — the owner reads the urgent top.
     digest.sort((a, z) =>
@@ -363,6 +369,8 @@ serve(async (req) => {
       template: 'workflow_digest',
     });
     emailStatus = res.status;
+    // This reply lands in a public Actions log — never let an address through.
+    emailError = res.error?.replace(/[^\s<>]+@[^\s<>]+/g, '<address>').slice(0, 200);
     if (res.status === 'sent') {
       if (pendingNotifications.length > 0) {
         const { error: guardErr } = await supa.from('workflow_notifications')
@@ -385,6 +393,7 @@ serve(async (req) => {
     bride_installment_reminders: brideReminders,
     bride_final_payment_reminders: finalPaymentReminders,
     email: emailStatus,
+    ...(emailError ? { email_error: emailError } : {}),
     ...(dry ? { dry_run: wouldSend } : {}),
   });
 });

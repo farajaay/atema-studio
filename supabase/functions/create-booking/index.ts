@@ -381,7 +381,7 @@ serve(async (req) => {
   // Runs AFTER the response returns, kept alive via EdgeRuntime.waitUntil
   // (same mechanism as the WhatsApp notify below). Returning immediately after
   // the DB insert stops the browser from timing out on a slow cold-start SMTP
-  // session (lazy denomailer import + Zoho TLS handshake) — that race was
+  // session (lazy mailer import + Zoho TLS handshake) — that race was
   // surfacing a false "booking failed" even though the row was saved and the
   // email sent. Delivery is best-effort and audited in email_messages.
   const emailTask = (async () => {

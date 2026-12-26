@@ -884,7 +884,7 @@ successful booking. The audit row tells you whether it landed.
 
 | Piece | File |
 |---|---|
-| SMTP wrapper (denomailer) | `supabase/functions/_shared/email.ts` |
+| SMTP wrapper (nodemailer) | `supabase/functions/_shared/email.ts` |
 | Bilingual HTML template | `supabase/functions/_shared/email-confirmation.ts` |
 | Stationery palette (Deno mirror) | `supabase/functions/_shared/stationery.ts` |
 | Wired into booking insert | `supabase/functions/create-booking/index.ts` |
@@ -1115,10 +1115,12 @@ Each (booking, step, stage) alert fires **once** — confirm it from the
 tab and the nagging stops. Setup (one-time, owner-side):
 
 1. Run `database/migrations-2026-07-workflow.sql` in the Supabase SQL editor.
-2. Nothing to schedule: `.github/workflows/workflow-reminders.yml` runs it
-   daily at 05:17 UTC (08:17 KSA; GitHub can start it some minutes late). It
-   needs only the `SUPABASE_ACCESS_TOKEN` + `SUPABASE_PROJECT_REF` repo secrets
-   the deploys already use, and keeps `CRON_SECRET` in step by itself.
+2. Apply `database/migrations-2026-12-reminders-cron.sql`: the database then
+   runs it daily at 05:17 UTC (08:17 KSA) through `pg_cron`. Its token lives in
+   Supabase Vault. The file's header shows how to see the runs or stop them.
+3. `.github/workflows/workflow-reminders.yml` is the backup, at 11:43 KSA (GitHub
+   can start it late, or skip a day). It needs only the `SUPABASE_ACCESS_TOKEN` +
+   `SUPABASE_PROJECT_REF` repo secrets the deploys already use.
 
 To check it by hand: GitHub → Actions → **Daily reminders** → Run workflow.
 «dry run» is ticked by default: it emails nobody and prints how many emails

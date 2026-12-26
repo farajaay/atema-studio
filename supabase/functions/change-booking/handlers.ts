@@ -247,7 +247,7 @@ export async function handleRequestOtp(supabase: any, booking: any, env: Handler
   });
   // Send in the BACKGROUND and return immediately. The OTP row is already
   // stored, so the code is valid the moment the email lands. Blocking on the
-  // SMTP session (cold-start denomailer import + Zoho TLS) was making the
+  // SMTP session (cold-start mailer import + Zoho TLS) was making the
   // client's invoke() time out or the handler report a flaky non-'sent' status
   // — both stranded the bride on an error screen even though the code was
   // delivered. Now the page advances to code entry instantly; delivery is

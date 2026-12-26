@@ -27,7 +27,7 @@ BookingPage  →  create-booking Edge Fn
                               └─ audit row in email_messages
 ```
 
-- **`_shared/email.ts`** — thin denomailer wrapper. Validates the
+- **`_shared/email.ts`** — thin nodemailer wrapper. Validates the
   recipient, opens a single-shot SMTP session, logs every attempt (sent /
   skipped / failed) into `email_messages`. Never throws.
 - **`_shared/email-confirmation.ts`** — pure-string bilingual template
