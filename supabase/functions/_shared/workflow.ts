@@ -239,7 +239,10 @@ export function duePrompts(opts: {
     const pastTarget   = daysBetween(target,   now) ?? -1;
     const pastDeadline = daysBetween(deadline, now) ?? -1;
 
-    if (pastDeadline > 0 && !opts.sent.has(promptDedupeKey(def.key, 'overdue'))) {
+    // Past the deadline only the 'overdue' alert applies: once it has gone out,
+    // don't fall back to the softer "has it started?" the next day.
+    if (pastDeadline > 0) {
+      if (opts.sent.has(promptDedupeKey(def.key, 'overdue'))) continue;
       prompts.push({ stepKey: def.key, kind: 'overdue', target, deadline, daysLate: pastDeadline });
     } else if (
       pastTarget >= 0 && status === 'pending' &&

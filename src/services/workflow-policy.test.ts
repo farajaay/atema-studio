@@ -169,3 +169,13 @@ describe('duePrompts (owner-confirmation emails)', () => {
     expect(prompts({ statuses: all, now: addDaysIso(EVENT, 500) })).toEqual([]);
   });
 });
+
+describe('duePrompts after an overdue alert', () => {
+  it('stays silent instead of falling back to a "due" prompt', () => {
+    const ask = (sent: Set<string>) => duePrompts({
+      statuses: {}, targets: computeTargets(EVENT), sent, now: addDaysIso(EVENT, 1),
+    }).filter(p => p.stepKey === 'final_payment').map(p => p.kind);
+    expect(ask(new Set())).toEqual(['overdue']);
+    expect(ask(new Set([promptDedupeKey('final_payment', 'overdue')]))).toEqual([]);
+  });
+});
